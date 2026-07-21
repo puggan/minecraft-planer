@@ -10,7 +10,7 @@ namespace Puggan\MinecraftPlaner;
 class McConfig
 {
     /**
-     * @return ConfigObject
+     * @return \stdClass&ConfigObject
      */
     static function loadConfig(string $projectDir): \stdClass
     {
@@ -18,7 +18,7 @@ class McConfig
         if (!$projectDir || !is_file($configPath)) {
             throw new \RuntimeException('missing config-file ./config.json');
         }
-        /** @var ConfigObject $config */
+        /** @var \stdClass&ConfigObject $config */
         $config = json_decode(
             file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
             flags: JSON_THROW_ON_ERROR
@@ -27,9 +27,9 @@ class McConfig
     }
 
     /**
-     * @param  ConfigObject $config
+     * @param ConfigObject $config
      */
-    public static function path(\stdClass $config): string
+    public static function path(object $config): string
     {
         if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/exported/containers')) {
             throw new \RuntimeException('invalid path in ./config.json');

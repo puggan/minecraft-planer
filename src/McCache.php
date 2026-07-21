@@ -25,12 +25,14 @@ namespace Puggan\MinecraftPlaner;
  *      type: string,
  *      output: list<ItemStack>,
  *      input: list<ItemStack>,
- *  )
+ *  }
+ *
+ * @phpstan-import-type ConfigObject from McConfig
  */
 class McCache
 {
-    /** @var ?object{path?: string|mixed} $config */
-    private readonly ?object $config;
+    /** @var ConfigObject $config */
+    private readonly object $config;
     private readonly string $dataPath;
     private readonly string $mcPath;
 
@@ -111,7 +113,7 @@ class McCache
     /**
      * @param Ingredient $ingredient
      */
-    private function ingredientToId(object|array $ingredient)
+    private function ingredientToId(object|array $ingredient): string
     {
         if (is_array($ingredient)) {
             $subIds = [];
@@ -219,7 +221,7 @@ class McCache
     }
 
     /**
-     * @return object{
+     * @return \stdClass&object{
      *      block_id: string,
      *      dimension: string,
      *      coordinates: object{
@@ -239,7 +241,7 @@ class McCache
     private function rawContainers(string $fileName): \stdClass
     {
         /**
-         * @var object{
+         * @var \stdClass&object{
          *      block_id: string,
          *      dimension: string,
          *      coordinates: object{
@@ -265,9 +267,9 @@ class McCache
 
     /**
      * @param RawRecipe $rawRecipe
-     * @return ?Recipe
+     * @return ?(\stdClass&Recipe)
      */
-    private function parseRecipe(\stdClass $rawRecipe): ?\stdClass
+    private function parseRecipe(object $rawRecipe): ?\stdClass
     {
         /** @var list<ItemStack> $output */
         $output = [];
@@ -426,7 +428,12 @@ class McCache
                     throw new \RuntimeException('unknown output format');
                 }
 
-                $input[] = $recipeJson->input;
+                foreach ($recipeJson->input as $ingredient) {
+                    $input[] = (object)[
+                        'id' => $this->ingredientToId($ingredient),
+                        'count' => $ingredient->count,
+                    ];
+                }
                 break;
 
             /*
@@ -966,6 +973,7 @@ class McCache
                 throw new \RuntimeException('Unknown recipe-type: ' . $rawRecipe->type);
         }
 
+        /** @phpstan-ignore booleanNot.alwaysFalse (extra safe-guard) */
         if (!$output) {
             throw new \RuntimeException('Broken recipe: ' . $rawRecipe->id);
         }
@@ -974,12 +982,13 @@ class McCache
             return null;
         }
 
-        return (object)[
+        $recipe = (object)[
             'id' => $rawRecipe->id,
             'type' => $rawRecipe->type,
             'output' => $output,
             'input' => $input,
         ];
+        return $recipe;
     }
 
     public function run(): void
