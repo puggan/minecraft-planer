@@ -3,11 +3,13 @@
 (static function (?string $path) {
     $configPath = './config.json';
     if (is_file($configPath)) {
+        /** @var ?(\stdClass&object{path?: string|mixed}) $config */
         $config = json_decode(
             file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
             flags: JSON_THROW_ON_ERROR
         );
-    } else {
+    }
+    if (empty($config)) {
         $config = (object)[];
     }
     if (!$path) {

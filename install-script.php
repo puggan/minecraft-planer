@@ -5,6 +5,7 @@
     if (!is_file($configPath)) {
         throw new \RuntimeException('missing config-file ./config.json');
     }
+    /** @var ?object{path?: string|mixed} $config */
     $config = json_decode(
         file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
         flags: JSON_THROW_ON_ERROR

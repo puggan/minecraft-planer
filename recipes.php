@@ -14,7 +14,29 @@
     if (!is_file('./data/recipes.json')) {
         throw new \RuntimeException('missing data/recipes.json');
     }
-    /** @var array<string, mixed> $recipes */
+    /**
+     * @var array<
+     *      string,
+     *      list<
+     *          object{
+     *              id: string,
+     *              type: string,
+     *              input: list<
+     *                   object{
+     *                       count: int,
+     *                       id: string
+     *                   }
+     *              >,
+     *              output: list<
+     *                  object{
+     *                      count: int,
+     *                      id: string
+     *                  }
+     *              >
+     *          }
+     *      >
+     * > $recipes
+     */
     $recipes = (array)json_decode(
         file_get_contents('./data/recipes.json') ?: throw new \RuntimeException('empty recipes-file'),
         flags: JSON_THROW_ON_ERROR
@@ -29,19 +51,19 @@
         $searchMod = $nameParts[0];
         $searchItem = $nameParts[1];
         $recipeVariant = $nameParts[2] ?? null;
-        $multiplier = $param2 ?? 1;
+        $multiplier = (float)($param2 ?? 1);
     } elseif (!$param2 || is_numeric($param2)) {
         $searchMod = 'minecraft';
         $searchItem = $param1;
-        $multiplier = $param2 ?? 1;
+        $multiplier = (float)($param2 ?? 1);
         $recipeVariant = null;
     } else {
         $searchMod = $param1;
         $searchItem = $param2;
         if (!$param3 || is_numeric($param3)) {
-            $multiplier = $param3 ?? 1;
+            $multiplier = (float)($param3 ?? 1);
             $recipeVariant = null;
-        } else {
+            } else {
             $multiplier = 1;
             $recipeVariant = $param3;
         }

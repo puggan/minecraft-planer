@@ -129,14 +129,16 @@
     $recipes = [];
 
     /**
-     * @type object{
-     *     total_recipes: int,
-     *     recipes: list<object{
-     *         id: string,
-     *         type: string,
-     *         json?: object<string, mixed>,
-     *     }>
-     * } $rawRecipes
+     * @var object{
+     *      total_recipes: int,
+     *      recipes: list<
+     *          object{
+     *              id: string,
+     *              type: string,
+     *              json: object,
+     *          }
+     *      >
+     *  } $rawRecipes
      */
     $rawRecipes = json_decode(
         file_get_contents($dataPath . '/all_recipes_dump.json') ?: throw new \RuntimeException('empty recipes'),
@@ -874,15 +876,17 @@
 
     if (is_file($dataPath . '/player_inventory.json')) {
         /**
-         * @type object{
-         *     player_name: string,
-         *     uuid: string,
-         *     items: list<object{
-         *         slot: int,
-         *         id: string,
-         *         count: int
-         *     }>
-         * } $player
+         * @var object{
+         *      player_name: string,
+         *      uuid: string,
+         *      items: list<
+         *          object{
+         *              slot: int,
+         *              id: string,
+         *              count: int
+     *              }
+         *      >
+         *  } $player
          */
         $player = json_decode(
             file_get_contents($dataPath . '/player_inventory.json') ?: throw new \RuntimeException('empty player-inventory'),
@@ -896,20 +900,22 @@
     foreach ($containerFiles as $fileName) {
         try {
             /**
-             * @type object{
-             *     block_id: string,
-             *     dimension: string,
-             *     coordinates: object{
-             *         x: int,
-             *         y: int,
-             *         z: int
-             *     },
-             *     items: list<object{
-             *         slot: int,
-             *         id: string,
-             *         count: int
-             *     }>
-             * } $container
+             * @var object{
+             *      block_id: string,
+             *      dimension: string,
+             *      coordinates: object{
+             *          x: int,
+             *          y: int,
+             *          z: int
+             *      },
+             *      items: list<
+             *          object{
+             *              slot: int,
+             *              id: string,
+             *              count: int
+             *          }
+             *      >
+             *  } $container
              */
             $container = json_decode(
                 file_get_contents($oldContainerPath . $fileName) ?: throw new \RuntimeException('empty container: ' . $fileName),
