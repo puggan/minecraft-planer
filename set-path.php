@@ -1,0 +1,52 @@
+<?php
+
+(static function (string $path) {
+	$configPath = './config.json';
+	if (is_file($configPath)) {
+		$config = json_decode(file_get_contents($configPath), flags: JSON_THROW_ON_ERROR);
+	} else {
+		$config = (object) [];
+	}
+	if (!$path) {
+		throw new \RuntimeException('missing required param path');
+	}
+    $path = realpath($path);
+    echo 'Testing path: ', json_encode($path, JSON_UNESCAPED_SLASHES), PHP_EOL;
+	if (!is_dir($path) && is_file($path)) {
+        $path = dirname(realpath($path));
+    }
+	if (!is_dir($path)) {
+		throw new \RuntimeException('invalid path');
+	}
+
+    $pathTests = [
+        '',
+        '/minecraft',
+        '/../',
+        '/../..',
+    ];
+    $mcPath = null;
+    foreach ($pathTests as $pathTest) {
+        $testMainPath = $path . $pathTest;
+        if (is_dir($testMainPath) && is_dir($testMainPath . '/kubejs/server_scripts')) {
+            $mcPath = $testMainPath;
+            break;
+        }
+    }
+
+    if (!$mcPath) {
+        throw new \RuntimeException('invalid path, no subfolder kubejs/server_scripts');
+    }
+    echo '[OK] MC path found: ', json_encode($mcPath, JSON_UNESCAPED_SLASHES), PHP_EOL;
+    $mcRealPath = realpath($mcPath);
+    echo '[OK] MC real path: ', json_encode($mcRealPath, JSON_UNESCAPED_SLASHES), PHP_EOL;
+
+    $config->path = $mcPath;
+    file_put_contents($configPath, json_encode($config, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL);
+
+    if (is_file($configPath . '/kubejs/server_scripts/container_and_recipes.js')) {
+        echo '[OK] Script is installed', PHP_EOL;
+    } else {
+        echo '[Error] Script is missing', PHP_EOL;
+    }
+})($argv[1] ?? null);
