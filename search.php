@@ -25,7 +25,11 @@ function nameMatches(string $needles, array $haystack): array
         throw new \RuntimeException('missing data/items.json');
     }
     /** @var array<string, list<string>> $items */
-    $items = json_decode(file_get_contents('./data/items.json'), true, flags: JSON_THROW_ON_ERROR);
+    $items = json_decode(
+        file_get_contents('./data/items.json') ?: throw new \RuntimeException('empty items-file'),
+        true,
+        flags: JSON_THROW_ON_ERROR
+    );
 
     if (!$search2) {
         $searchMod = null;

@@ -5,7 +5,10 @@
     if (!is_file($configPath)) {
         throw new \RuntimeException('missing config-file ./config.json');
     }
-    $config = json_decode(file_get_contents($configPath), flags: JSON_THROW_ON_ERROR);
+    $config = json_decode(
+        file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
+        flags: JSON_THROW_ON_ERROR
+    );
     if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/server_scripts')) {
         throw new \RuntimeException('invalid path in ./config.json');
     }

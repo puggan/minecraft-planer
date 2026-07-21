@@ -1,23 +1,26 @@
 <?php
 
 (static function (string $path) {
-	$configPath = './config.json';
-	if (is_file($configPath)) {
-		$config = json_decode(file_get_contents($configPath), flags: JSON_THROW_ON_ERROR);
-	} else {
-		$config = (object) [];
-	}
-	if (!$path) {
-		throw new \RuntimeException('missing required param path');
-	}
-    $path = realpath($path);
-    echo 'Testing path: ', json_encode($path, JSON_UNESCAPED_SLASHES), PHP_EOL;
-	if (!is_dir($path) && is_file($path)) {
-        $path = dirname(realpath($path));
+    $configPath = './config.json';
+    if (is_file($configPath)) {
+        $config = json_decode(
+            file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
+            flags: JSON_THROW_ON_ERROR
+        );
+    } else {
+        $config = (object)[];
     }
-	if (!is_dir($path)) {
-		throw new \RuntimeException('invalid path');
-	}
+    if (!$path) {
+        throw new \RuntimeException('missing required param path');
+    }
+    $path = realpath($path) ?: throw new \RuntimeException('invalid path');
+    echo 'Testing path: ', json_encode($path, JSON_UNESCAPED_SLASHES), PHP_EOL;
+    if (!is_dir($path) && is_file($path)) {
+        $path = dirname($path);
+    }
+    if (!is_dir($path)) {
+        throw new \RuntimeException('invalid path');
+    }
 
     $pathTests = [
         '',

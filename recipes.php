@@ -5,13 +5,20 @@
         throw new \RuntimeException('missing data/items.json');
     }
     /** @var array<string, list<string>> $items */
-    $items = json_decode(file_get_contents('./data/items.json'), true, flags: JSON_THROW_ON_ERROR);
+    $items = json_decode(
+        file_get_contents('./data/items.json') ?: throw new \RuntimeException('empty items-file'),
+        true,
+        flags: JSON_THROW_ON_ERROR
+    );
 
     if (!is_file('./data/recipes.json')) {
         throw new \RuntimeException('missing data/recipes.json');
     }
     /** @var array<string, mixed> $recipes */
-    $recipes = (array) json_decode(file_get_contents('./data/recipes.json'), flags: JSON_THROW_ON_ERROR);
+    $recipes = (array)json_decode(
+        file_get_contents('./data/recipes.json') ?: throw new \RuntimeException('empty recipes-file'),
+        flags: JSON_THROW_ON_ERROR
+    );
 
     if (!$param1) {
         throw new \RuntimeException('item query missing found');
@@ -49,7 +56,7 @@
         throw new \RuntimeException('no parsed recipe found');
     }
 
-    $itemRecipes = array_column((array) $recipes[$id], null, 'id');
+    $itemRecipes = array_column((array)$recipes[$id], null, 'id');
 
     if ($recipeVariant && !empty($itemRecipes[$recipeVariant])) {
         $itemRecipes = [$recipeVariant => $itemRecipes[$recipeVariant]];

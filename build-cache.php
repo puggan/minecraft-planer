@@ -7,7 +7,10 @@
         throw new \RuntimeException('missing config-file ./config.json');
     }
     /** @var ?object{path?: string|mixed} $config */
-    $config = json_decode(file_get_contents($configPath), flags: JSON_THROW_ON_ERROR);
+    $config = json_decode(
+        file_get_contents($configPath) ?: throw new \RuntimeException('empty config-file'),
+        flags: JSON_THROW_ON_ERROR
+    );
     if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/exported/containers')) {
         throw new \RuntimeException('invalid path in ./config.json');
     }
@@ -33,15 +36,15 @@
     $newContainers = [];
     $newContainerPath = $config->path . '/kubejs/exported/containers/';
     $containerPathLength = strlen($newContainerPath);
-    foreach (glob($newContainerPath . '*.json') as $containerFile) {
-        $newContainers[substr($containerFile, $containerPathLength)] = realpath($containerFile);
+    foreach (glob($newContainerPath . '*.json') ?: [] as $containerFile) {
+        $newContainers[substr($containerFile, $containerPathLength)] = realpath($containerFile) ?: throw new \RuntimeException('container file not found: ' . $containerFile);
     }
 
     $oldContainers = [];
     $oldContainerPath = $dataPath . '/containers/';
     $containerPathLength = strlen($oldContainerPath);
-    foreach (glob($oldContainerPath . '*.json') as $containerFile) {
-        $oldContainers[substr($containerFile, $containerPathLength)] = realpath($containerFile);
+    foreach (glob($oldContainerPath . '*.json') ?: [] as $containerFile) {
+        $oldContainers[substr($containerFile, $containerPathLength)] = realpath($containerFile) ?: throw new \RuntimeException('container file not found: ' . $containerFile);
     }
 
     foreach (array_diff_key($oldContainers, $newContainers) as $filePath) {
@@ -120,7 +123,7 @@
         }
 
         print_r($ingredient);
-        throw new \RuntimeException('unknown ingredient structure' . $ingredient->type);
+        throw new \RuntimeException('unknown ingredient structure');
     };
 
     $recipes = [];
@@ -135,7 +138,10 @@
      *     }>
      * } $rawRecipes
      */
-    $rawRecipes = json_decode(file_get_contents($dataPath . '/all_recipes_dump.json'), flags: JSON_THROW_ON_ERROR);
+    $rawRecipes = json_decode(
+        file_get_contents($dataPath . '/all_recipes_dump.json') ?: throw new \RuntimeException('empty recipes'),
+        flags: JSON_THROW_ON_ERROR
+    );
     foreach ($rawRecipes->recipes as $recipe) {
         $output = [];
         $input = [];
@@ -282,19 +288,36 @@
                  *      >,
                  *      output: object{
                  *           amount: int,
-                 *           id: string
+                 *           id: string,
                  *       }
                  *     |object{
                  *           count: int,
-                 *           id: string
+                 *           id: string,
                  *       }
                  *  } $recipeJson
                  */
                 $recipeJson = $recipe->json;
-                $output[] = (object)[
-                    'id' => $recipeJson->output->id,
-                    'count' => $recipeJson->output->amount ?? $recipeJson->output->count,
-                ];
+                /*
+                    $output[] = (object)[
+                        'id' => $recipeJson->output->id,
+                        'count' => $recipeJson->output->amount ?? $recipeJson->output->count,
+                    ];
+                */
+                $recipeOutput = $recipeJson->output;
+                if (property_exists($recipeOutput, 'amount')) {
+                    $output[] = (object)[
+                        'id' => $recipeJson->output->id,
+                        'count' => $recipeOutput->amount,
+                    ];
+                } else if (property_exists($recipeOutput, 'count')) {
+                    $output[] = (object)[
+                        'id' => $recipeJson->output->id,
+                        'count' => $recipeOutput->count,
+                    ];
+                } else {
+                    throw new \RuntimeException('unknown output format');
+                }
+
                 $input[] = $recipeJson->input;
                 break;
 
@@ -831,7 +854,7 @@
                 echo 'Unknown recipe-type: ', $recipe->type, PHP_EOL;
         }
 
-        if (count($input) === 1 && count($output) === 1 && (array) $input[0] === (array) $output[0]) {
+        if (count($input) === 1 && count($output) === 1 && (array)$input[0] === (array)$output[0]) {
             // Cleanup recipe, return self (without NBT)
             continue;
         }
@@ -861,7 +884,10 @@
          *     }>
          * } $player
          */
-        $player = json_decode(file_get_contents($dataPath . '/player_inventory.json'), flags: JSON_THROW_ON_ERROR);
+        $player = json_decode(
+            file_get_contents($dataPath . '/player_inventory.json') ?: throw new \RuntimeException('empty player-inventory'),
+            flags: JSON_THROW_ON_ERROR
+        );
         foreach ($player->items as $item) {
             $mapItem('player', $item->id, $item->count);
         }
@@ -885,7 +911,10 @@
              *     }>
              * } $container
              */
-            $container = json_decode(file_get_contents($oldContainerPath . $fileName), flags: JSON_THROW_ON_ERROR);
+            $container = json_decode(
+                file_get_contents($oldContainerPath . $fileName) ?: throw new \RuntimeException('empty container: ' . $fileName),
+                flags: JSON_THROW_ON_ERROR
+            );
         } catch (\JsonException $e) {
             echo $e;
             continue;
