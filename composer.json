@@ -4,7 +4,7 @@
     "license": "MIT",
     "autoload": {
         "psr-4": {
-            "Puggan\\Minecraftplaner\\": "src/"
+            "Puggan\\MinecraftPlaner\\": "src/"
         }
     },
     "authors": [
@@ -14,6 +14,7 @@
         }
     ],
     "require": {
+        "php": "^8.5",
         "phpstan/phpstan": "^2.2"
     }
 }
