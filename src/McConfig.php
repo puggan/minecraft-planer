@@ -5,6 +5,7 @@ namespace Puggan\MinecraftPlaner;
 /**
  * @phpstan-type ConfigObject object{
  *     path?: string|mixed,
+ *     plan?: string,
  * }
  */
 class McConfig
@@ -29,6 +30,15 @@ class McConfig
     /**
      * @param ConfigObject $config
      */
+    static function saveConfig(string $projectDir, object $config): void
+    {
+        file_put_contents($projectDir . '/config.json', json_encode($config, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL);
+    }
+
+
+    /**
+     * @param ConfigObject $config
+     */
     public static function path(object $config): string
     {
         if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/exported/containers')) {
@@ -49,6 +59,7 @@ class McConfig
         try {
             $config = self::loadConfig($projectDir);
         } catch (\RuntimeException) {
+            /** @var \stdClass&ConfigObject $config */
             $config = new \stdClass();
         }
 
@@ -84,7 +95,7 @@ class McConfig
         echo '[OK] MC real path: ', json_encode($mcRealPath, JSON_UNESCAPED_SLASHES), PHP_EOL;
 
         $config->path = $mcPath;
-        file_put_contents($projectDir . '/config.json', json_encode($config, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL);
+        self::saveConfig($projectDir, $config);
 
         return is_file($mcPath . '/kubejs/server_scripts/container_and_recipes.js');
     }
