@@ -88,4 +88,16 @@ class McConfig
 
         return is_file($mcPath . '/kubejs/server_scripts/container_and_recipes.js');
     }
+
+    public static function installScript(string $projectDir): void
+    {
+        $mcPath = self::path(self::loadConfig($projectDir));
+
+        $containerPath = $mcPath . '/kubejs/exported/containers';
+        if (!is_dir($containerPath)) {
+            mkdir($containerPath, 0755, true);
+        }
+
+        copy('./container_and_recipes.js', $mcPath . '/kubejs/server_scripts/container_and_recipes.js');
+    }
 }
