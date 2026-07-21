@@ -1,5 +1,35 @@
 const Capabilities = Java.loadClass('net.neoforged.neoforge.capabilities.Capabilities');
 
+function extractItems(inventory) {
+    let itemsList = [];
+    let slotCount = inventory.getSlots();
+
+    for (let i = 0; i < slotCount; i++) {
+        let item = inventory.getStackInSlot(i);
+        if (!item.empty) {
+            itemsList.push({
+                slot: i,
+                id: item.id.toString(),
+                count: item.count
+            });
+        }
+    }
+    return itemsList;
+}
+
+// Helper function to dump the player's inventory to disk
+function dumpPlayerInventory(player) {
+    let items = extractItems(player.inventory);
+    JsonIO.write(
+        'kubejs/exported/player_inventory.json',
+        {
+            player_name: player.username.toString(),
+            uuid: player.uuid.toString(),
+            items: items
+        }
+    );
+}
+
 // =================================================================
 // 1. ONE-TIME RECIPE DUMP (Runs once when world/server loads)
 // =================================================================
@@ -53,25 +83,11 @@ BlockEvents.rightClicked(
     event => {
         const { block, player, level } = event;
 
+        // Always update player inventory on click
+        dumpPlayerInventory(player);
+
         let inventory = level.getCapability(Capabilities.ItemHandler.BLOCK, block.pos, null);
         if (!inventory || inventory.getSlots() === 0) return;
-        
-        let itemsList = [];
-        let slotCount = inventory.getSlots();
-
-        // Loop through all container slots
-        for (let i = 0; i < slotCount; i++) {
-            let item = inventory.getStackInSlot(i);
-            if (!item.empty) {
-                itemsList.push(
-                    {
-                        slot: i,
-                        id: item.id.toString(),
-                        count: item.count
-                    }
-                );
-            }
-        }
 
         // Format file name cleanly: "dimension_x_y_z.json"
         let dim = level.dimension.toString().replace(':', '_');
@@ -85,7 +101,7 @@ BlockEvents.rightClicked(
                 block_id: block.id.toString(),
                 dimension: level.dimension.toString(),
                 coordinates: { x: pos.x, y: pos.y, z: pos.z },
-                items: itemsList
+                items: extractItems(inventory)
             }
         );
     }
