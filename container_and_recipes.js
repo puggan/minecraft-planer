@@ -33,35 +33,88 @@ function dumpPlayerInventory(player) {
 // =================================================================
 // 1. ONE-TIME RECIPE DUMP (Runs once when world/server loads)
 // =================================================================
-ServerEvents.recipes(
-    event => {
+ServerEvents.recipes(event => {
         let dumpedRecipes = [];
 
-        // Loop through every recipe currently registered in the game
         event.forEachRecipe(
             {},
             recipe => {
                 try {
-                    dumpedRecipes.push({
-                        id: recipe.getId().toString(),
-                        type: recipe.getType().toString(),
-                        // Converts internal recipe structure to clean JSON object
-                        json: JSON.parse(recipe.getOriginalRecipeResult() || recipe.json.toString())
-                    });
-                } catch (e) {
-                    // Fallback for custom or strangely structured mod recipes
+                    let inputs = [];
+                    let outputs = [];
+
+                    // 1. Get main output (Primary result)
+                    let resultStack = recipe.getOriginalRecipeResult();
+                    if (resultStack && !resultStack.empty) {
+                        outputs.push(
+                            {
+                                id: resultStack.id.toString(),
+                                count: resultStack.count
+                            }
+                        );
+                    }
+
+                    // 2. Loop inputs and append any crafting remainders (buckets/bottles) to outputs
+                    let ingredients = recipe.getOriginalRecipeIngredients();
+                    if (ingredients) {
+                        ingredients.forEach(
+                            ingredient => {
+                                let stacks = [];
+                                let ingredientItems = ingredient.getItems();
+
+                                ingredientItems.forEach(
+                                    stack => {
+                                        stacks.push(
+                                            {
+                                                id: stack.id.toString(),
+                                                count: stack.count
+                                            }
+                                        );
+                                    }
+                                );
+                                inputs.push(stacks);
+
+                                // Check the representative item in this input slot for a remainder
+                                if (ingredientItems.length > 0) {
+                                    let sampleStack = ingredientItems[0];
+                                    let remainder = sampleStack.getItem().getCraftingRemainder();
+
+                                    if (remainder && !remainder.empty) {
+                                        outputs.push(
+                                            {
+                                                id: remainder.id.toString(),
+                                                count: sampleStack.count || 1
+                                            }
+                                        );
+                                    }
+                                }
+                            }
+                        );
+                    }
+
                     dumpedRecipes.push(
                         {
                             id: recipe.getId().toString(),
                             type: recipe.getType().toString(),
-                            raw: recipe.toString()
+                            inputs: inputs,
+                            outputs: outputs,
+                            json: JSON.parse(recipe.json.toString())
+                        }
+                    );
+                } catch (e) {
+                    dumpedRecipes.push(
+                        {
+                            id: recipe.getId().toString(),
+                            type: recipe.getType().toString(),
+                            inputs: [],
+                            outputs: [],
+                            raw: String(recipe)
                         }
                     );
                 }
             }
         );
 
-        // Exports all recipes into ONE single file on startup
         JsonIO.write(
             'kubejs/exported/all_recipes_dump.json',
             {
@@ -70,10 +123,9 @@ ServerEvents.recipes(
             }
         );
 
-        console.log(`[Recipe Dump] Successfully exported ${dumpedRecipes.length} recipes to kubejs/exported/all_recipes_dump.json`);
+        console.log(`[Recipe Dump] Successfully exported ${dumpedRecipes.length} recipes!`);
     }
 );
-
 
 // =================================================================
 // 2. CONTAINER EXPORTER (Runs every time you open/right-click a block)
@@ -81,7 +133,7 @@ ServerEvents.recipes(
 
 BlockEvents.rightClicked(
     event => {
-        const { block, player, level } = event;
+        const {block, player, level} = event;
 
         // Always update player inventory on click
         dumpPlayerInventory(player);
@@ -100,9 +152,10 @@ BlockEvents.rightClicked(
             {
                 block_id: block.id.toString(),
                 dimension: level.dimension.toString(),
-                coordinates: { x: pos.x, y: pos.y, z: pos.z },
+                coordinates: {x: pos.x, y: pos.y, z: pos.z},
                 items: extractItems(inventory)
             }
         );
     }
 );
+
