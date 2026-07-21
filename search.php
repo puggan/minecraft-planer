@@ -31,8 +31,8 @@ function nameMatches(string $needles, array $haystack): array
         $searchMod = null;
         $searchItem = $search1;
 
-        if (str_contains($searchItem, ':')) {
-            $nameParts = explode(':', $searchItem, 2);
+        if (str_contains($search1, ':')) {
+            $nameParts = explode(':', $search1, 2);
             $searchMod = $nameParts[0];
             $searchItem = $nameParts[1];
         } else if (str_starts_with($search1, '@')) {
@@ -42,6 +42,10 @@ function nameMatches(string $needles, array $haystack): array
     } else {
         $searchMod = $search1;
         $searchItem = $search2;
+    }
+
+    if (!$searchItem) {
+        throw new \RuntimeException('nothing to search for');
     }
 
     if ($searchMod && str_starts_with($searchMod, '@')) {
@@ -54,8 +58,7 @@ function nameMatches(string $needles, array $haystack): array
         } else {
             $matchingMods = nameMatches($searchMod, array_keys($items));
             if (!$matchingMods) {
-                echo 'Mod not found: ', $searchMod, PHP_EOL;
-                return;
+                throw new \RuntimeException('Mod not found: ' . $searchMod);
             }
             $filteredMods = [];
             foreach ($matchingMods as $modId) {
