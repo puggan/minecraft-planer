@@ -6,7 +6,7 @@
     if (!is_file($configPath)) {
         throw new \RuntimeException('missing config-file ./config.json');
     }
-    /** @var ?object{path?: string} $config */
+    /** @var ?object{path?: string|mixed} $config */
     $config = json_decode(file_get_contents($configPath), flags: JSON_THROW_ON_ERROR);
     if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/exported/containers')) {
         throw new \RuntimeException('invalid path in ./config.json');
@@ -61,8 +61,8 @@
         if (!$source) {
             return;
         }
-        $itemMap[$nameParts[0]][$nameParts[1]] += [$source];
-        $itemMap[$nameParts[0]][$nameParts[1]][] += $count;
+        $itemMap[$nameParts[0]][$nameParts[1]] += [$source => 0];
+        $itemMap[$nameParts[0]][$nameParts[1]][$source] += $count;
     };
     $registerItem = static function (string $item) use ($mapItem) {
         $mapItem(null, $item, 0);
@@ -123,7 +123,6 @@
         throw new \RuntimeException('unknown ingredient structure' . $ingredient->type);
     };
 
-    $itemCount = [];
     $recipes = [];
 
     /**
@@ -141,7 +140,7 @@
         $output = [];
         $input = [];
 
-        switch($recipe->type) {
+        switch ($recipe->type) {
             // Pattern & Key / 1 Result
             case 'minecraft:crafting_shaped':
                 /**
@@ -185,7 +184,7 @@
                 }
                 ksort($inputByType);
                 foreach ($inputByType as $itemId => $value) {
-                    $input[] = (object) [
+                    $input[] = (object)[
                         'count' => $value,
                         'id' => $itemId,
                     ];
@@ -229,7 +228,7 @@
                     }
                 }
                 foreach ($inputByType as $itemId => $value) {
-                    $input[] = (object) [
+                    $input[] = (object)[
                         'count' => $value,
                         'id' => $itemId,
                     ];
@@ -264,7 +263,7 @@
                     throw $e;
                 }
                 if ($itemId) {
-                    $input[] = (object) [
+                    $input[] = (object)[
                         'count' => 1,
                         'id' => $itemId,
                     ];
@@ -292,7 +291,7 @@
                  *  } $recipeJson
                  */
                 $recipeJson = $recipe->json;
-                $output[] = (object) [
+                $output[] = (object)[
                     'id' => $recipeJson->output->id,
                     'count' => $recipeJson->output->amount ?? $recipeJson->output->count,
                 ];
@@ -831,14 +830,21 @@
             default:
                 echo 'Unknown recipe-type: ', $recipe->type, PHP_EOL;
         }
-        if (!empty($output[0]->id)) {
-            $recipes[$output[0]->id][] = (object) [
-                'output' => $output,
-                'input' => $input,
-            ];
-        }
 
-        elseif (!$silent) {
+        if (count($input) === 1 && count($output) === 1 && (array) $input[0] === (array) $output[0]) {
+            // Cleanup recipe, return self (without NBT)
+            continue;
+        }
+        if (!empty($output[0]->id)) {
+            foreach ($output as $outputPart) {
+                $recipes[$outputPart->id][] = (object)[
+                    'id' => $recipe->id,
+                    'type' => $recipe->type,
+                    'output' => $output,
+                    'input' => $input,
+                ];
+            }
+        } elseif (!$silent) {
             echo 'Unknown/unhandled type: ', $recipe->type, PHP_EOL;
         }
     }
