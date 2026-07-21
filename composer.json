@@ -1,0 +1,19 @@
+{
+    "name": "puggan/minecraftplaner",
+    "type": "project",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "Puggan\\Minecraftplaner\\": "src/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Thorbjörn Puggan Sundragon",
+            "email": "puggan@sundragon.se"
+        }
+    ],
+    "require": {
+        "phpstan/phpstan": "^2.2"
+    }
+}
