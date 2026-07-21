@@ -35,11 +35,11 @@ function nameMatches(string $needles, array $haystack): array
         $searchMod = null;
         $searchItem = $search1;
 
-        if (str_contains($search1, ':')) {
+        if ($search1 && str_contains($search1, ':')) {
             $nameParts = explode(':', $search1, 2);
             $searchMod = $nameParts[0];
             $searchItem = $nameParts[1];
-        } else if (str_starts_with($search1, '@')) {
+        } elseif ($search1 && str_starts_with($search1, '@')) {
             $searchMod = substr($search1, 1);
             $searchItem = '*';
         }

@@ -1,6 +1,6 @@
 <?php
 
-(static function (string $path) {
+(static function (?string $path) {
     $configPath = './config.json';
     if (is_file($configPath)) {
         $config = json_decode(
