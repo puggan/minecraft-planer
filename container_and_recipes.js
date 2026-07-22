@@ -47,6 +47,7 @@ ServerEvents.commandRegistry(
                         let JsonOpsClass = Java.loadClass('com.mojang.serialization.JsonOps');
                         let RegistryOpsClass = Java.loadClass('net.minecraft.resources.RegistryOps');
                         let registryOpsInstance = RegistryOpsClass.create(JsonOpsClass.INSTANCE, registryAccess);
+                        let BuiltInRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
 
                         let dumpedRecipes = [];
 
@@ -71,7 +72,21 @@ ServerEvents.commandRegistry(
                             recipeHolder => {
                                 let recipeId = recipeHolder.id ? recipeHolder.id().toString() : recipeHolder.getId().toString();
                                 let recipeObj = recipeHolder.value ? recipeHolder.value() : recipeHolder;
-                                let recipeType = recipeObj.getType ? String(recipeObj.getType()) : 'unknown';
+                                let recipeType = 'unknown';
+                                try {
+                                    let serializer = recipeObj.serializer || (recipeObj.getSerializer ? recipeObj.getSerializer() : null);
+                                    if (serializer && BuiltInRegistries.RECIPE_SERIALIZER) {
+                                        let serializerId = BuiltInRegistries.RECIPE_SERIALIZER.getKey(serializer);
+                                        if (serializerId) {
+                                            recipeType = serializerId.toString();
+                                        }
+                                    }
+                                } catch (e) {}
+
+                                // Fallback if serializer key fails
+                                if (recipeType === 'unknown' && recipeObj.getType) {
+                                    recipeType = String(recipeObj.getType());
+                                }
 
                                 let parsedJson = null;
                                 let errors = [];
