@@ -6,6 +6,8 @@
 
 use Puggan\MinecraftPlaner\McPlan;
 
+require __DIR__ . '/vendor/autoload.php';
+
 (static function (?string $action, array $parameters) {
     if (!$action) {
         throw new \RuntimeException('Missing action');
@@ -15,8 +17,65 @@ use Puggan\MinecraftPlaner\McPlan;
 
     switch ($action) {
         case 'checkout':
-            $plan->checkout($parameters[0]);
+            if (!isset($parameters[0])) {
+                throw new \RuntimeException('Missing parameter plan-name for checkout');
+            }
+            $plan->checkout($parameters[0])->status();
             break;
+
+        case 'status':
+            $plan->status();
+            break;
+
+        case 'clear':
+            $plan->clear($parameters[0] ?? null);
+            $plan->status();
+            break;
+
+        case 'goal':
+            if (count($parameters) % 2) {
+                throw new \RuntimeException('Invalid parameter count');
+            }
+            foreach (array_chunk($parameters, 2) as $parameterPair) {
+                $itemId = $parameterPair[1];
+                if (!preg_match('#^(?<sign>[+-]?)(?<count>\d+)$#', trim($parameterPair[0]), $matches)) {
+                    throw new \RuntimeException('Invalid goal count');
+                }
+                switch ($matches['sign']) {
+                    case '+':
+                        $plan->modifyGoal((int)$matches['count'], $itemId);
+                        break;
+
+                    case '-':
+                        $plan->modifyGoal(-(int)$matches['count'], $itemId);
+                        break;
+
+                    default:
+                        $plan->setGoal((int)$matches['count'], $itemId);
+                        break;
+                }
+            }
+
+            $plan->status();
+            break;
+
+        case 'craft':
+            if (!isset($parameters[0])) {
+                throw new \RuntimeException('Missing parameter item-id for checkout');
+            }
+            if (!preg_match('#^(?<sign>[+-]?)(?<count>\d+)$#', trim($parameters[0]), $matches)) {
+                $plan->setCraft($parameters[0], null, $parameters[1] ?? null);
+            }
+            if (!isset($parameters[1])) {
+                throw new \RuntimeException('Missing parameter item-id for checkout');
+            }
+            if (!$matches['sign']) {
+                $plan->setCraft($parameters[1], (int)$matches['count'], $parameters[2] ?? null);
+            } else {
+                $plan->modifyCraft($parameters[1], (int)$matches['count'], $parameters[2] ?? null);
+            }
+            break;
+
         default:
             throw new \RuntimeException('Unknown action: ' . $action);
     }

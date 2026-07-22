@@ -4,7 +4,19 @@ namespace Puggan\MinecraftPlaner;
 
 /**
  * @phpstan-import-type ConfigObject from McConfig
- * @phpstan-type PlanObject object{}
+ * @phpstan-import-type ItemStack from McCache
+ * @phpstan-type CraftingObject object{
+ *      id: string,
+ *      variant?: ?string,
+ *      limit?: ?int,
+ *  }
+ * @phpstan-type PlanObject object{
+ *      goals?: list<ItemStack>,
+ *      crafting?: array<string, CraftingObject>,
+ *      inventories?: list<string>,
+ *      items?: list<ItemStack>,
+ *      tagMap?: array<string, string>,
+ *  }
  */
 class McPlan
 {
@@ -14,11 +26,32 @@ class McPlan
     private \stdClass $config;
     private string $selectedPlan;
 
-    public function __construct(string $projectDir, ?string $planName)
+    /** @var array list<ItemStack> */
+    public array $goals = [];
+    /** @var array<string, CraftingObject> */
+    public array $crafting = [];
+    /** @var array array<string, string> */
+    public array $tagMap = [];
+    /** @var array list<string> */
+    public array $inventories = [];
+    /** @var array list<ItemStack> */
+    public array $items = [];
+    /** @var array list<ItemStack> */
+    private array $inventoriesItems = [];
+    private string $dataDir;
+
+    public function __construct(private string $projectDir, ?string $planName)
     {
-        $this->config = McConfig::loadConfig($projectDir);
+        $this->dataDir = $this->projectDir . '/data';
+        $this->config = McConfig::loadConfig($this->projectDir);
         $this->selectedPlan = $planName ?? $this->config->plan ?? 'main';
-        $rawPlan = self::rawPlan($projectDir, $this->selectedPlan);
+        $rawPlan = self::rawPlan($this->projectDir, $this->selectedPlan);
+        $this->goals = $rawPlan->goals ?? [];
+        $this->crafting = $rawPlan->crafting ?? [];
+        $this->inventories = $rawPlan->inventories ?? [];
+        $this->items = $rawPlan->items ?? [];
+        $this->tagMap = $rawPlan->items ?? [];
+        // TODO load inventoryItems
     }
 
     /**
@@ -37,8 +70,304 @@ class McPlan
         return $rawPlan;
     }
 
-    public function checkout(string $newPlanName): void
+    /**
+     * @return array<string, int>
+     */
+    private function itemCount(bool $includeInventories): array
+    {
+        $itemCounts = [];
+        foreach ($this->items as $item) {
+            $itemCounts += [$item->id => 0];
+            $itemCounts[$item->id] += $item->count;
+        }
+
+        if (!$includeInventories) {
+            return $itemCounts;
+        }
+
+        foreach ($this->inventoriesItems as $item) {
+            $itemCounts += [$item->id => 0];
+            $itemCounts[$item->id] += $item->count;
+        }
+
+        return $itemCounts;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function craftingInputs(string $itemId, int $count, ?string $overrideVariant = null): array
+    {
+        static $recipes;
+        if (empty($recipes)) {
+            $recipes = McCache::recipes($this->dataDir);
+        }
+        $nameParts = explode(':', $itemId, 2);
+        if (count($nameParts) !== 2) {
+            $nameParts = ['minecraft', $itemId];
+        }
+        $itemRecipes = $recipes[$nameParts[0]][$nameParts[1]] ?? [];
+        if (!$itemRecipes) {
+            return [];
+        }
+        $craftingOrder = $this->crafting[$itemId];
+
+        $variant = $overrideVariant ?? $craftingOrder->variant ?? null;
+        if ($variant) {
+            $recipesMap = array_column($itemRecipes, null, 'id');
+            if (!isset($recipesMap[$variant])) {
+                return [];
+            }
+
+            $craftingRecipe = $recipesMap[$variant];
+        } elseif (count($itemRecipes) !== 1) {
+            return [];
+        } else {
+            $craftingRecipe = $itemRecipes[0];
+        }
+
+        $outputMap = array_column($craftingRecipe->output, 'count', 'id');
+        $craftingOutput = $outputMap[$itemId] ?? 0;
+        if ($craftingOutput <= 0) {
+            return [];
+        }
+
+        if ($craftingOutput === 1) {
+            $crafts = $count;
+        } else {
+            $crafts = ceil(abs($count) / $craftingOutput) * ($count <=> 0);
+        }
+
+        if (isset($craftingOrder->limit) && abs($crafts) < $craftingOrder->limit) {
+            $crafts = ceil($craftingOrder->limit) * ($count <=> 0);
+        }
+
+        $inputs = [];
+        foreach ($craftingRecipe->inputs as $input) {
+            $inputId = $this->tagMap[$input->id] ?? $input->id;
+            $inputs += [$inputId => 0];
+            $inputs[$inputId] += $input->count * $crafts;
+        }
+
+        return $inputs;
+    }
+
+    private function verifyCrafting(string $itemId, ?string $variant): void
+    {
+        if (!$this->craftingInputs($itemId, 1, $variant)) {
+            if ($variant) {
+                throw new \RuntimeException('Unknown variant ' . $variant . ' of ' . $itemId);
+            }
+            throw new \RuntimeException('Unknown crafting ' . $itemId . ' without variant');
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function missingItems(bool $includeInventories): array
+    {
+        $itemCounts = $this->itemCount($includeInventories);
+        $missingItems = [];
+        $todo = [];
+        $done = [];
+        foreach ($this->goals as $item) {
+            $missingItems += [$item->id => $itemCounts[$item->id] ?? 0];
+            $missingItems[$item->id] -= $item->count;
+            $todo[] = $item->id;
+        }
+        while ($todo) {
+            $nextTodo = array_pop($todo);
+            $missing = $missingItems[$nextTodo];
+            if ($missing >= 0) {
+                $done[$nextTodo] = true;
+                continue;
+            }
+            // TODO #Tag
+            if (isset($this->crafting[$nextTodo])) {
+                $inputs = $this->craftingInputs($nextTodo, $missing);
+                foreach ($inputs as $inputId => $inputCount) {
+                    $missingItems += [$inputId => $itemCounts[$inputId] ?? 0];
+                    $missingItems[$inputId] -= $inputCount;
+                    if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
+                        $todo[] = $inputId;
+                    }
+                }
+            }
+        }
+
+        return array_filter(
+            $missingItems,
+            static function ($count) {
+                return $count < 0;
+            }
+        );
+    }
+
+    public function checkout(string $newPlanName): self
     {
         $this->config->plan = $newPlanName;
+        McConfig::saveConfig($this->projectDir, $this->config);
+        $newPlan = new self($this->projectDir, $newPlanName);
+        $newPlan->save();
+        return $newPlan;
+    }
+
+    private function save(): void
+    {
+        if (!is_dir($this->projectDir . '/plans')) {
+            mkdir($this->projectDir . '/plans');
+        }
+        file_put_contents(
+            $this->projectDir . '/plans/' . $this->selectedPlan . '.json',
+            json_encode(
+                [
+                    'goals' => $this->goals,
+                    'crafting' => $this->crafting,
+                    'inventories' => $this->inventories,
+                    'items' => $this->items,
+                ],
+                JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT
+            ) . PHP_EOL
+        );
+    }
+
+    public function status(): void
+    {
+        echo '# Plan: ', $this->selectedPlan, PHP_EOL;
+        $missingItems = $this->missingItems(true);
+        if ($missingItems) {
+            echo 'Items still missing:', PHP_EOL;
+            foreach ($missingItems as $missingItemId => $missingItemCount) {
+                echo abs($missingItemCount), 'x ', $missingItemId, PHP_EOL;
+            }
+        }
+    }
+
+    public function clear(?string $part): void
+    {
+        if ($part === 'all' || $part === '*') {
+            $part = null;
+        }
+
+        if (!$part || $part === 'goals') {
+            $this->goals = [];
+        }
+        if (!$part || $part === 'crafting') {
+            $this->crafting = [];
+        }
+        if (!$part || $part === 'inventories') {
+            $this->inventories = [];
+        }
+        if (!$part || $part === 'items') {
+            $this->items = [];
+        }
+        if (!$part || $part === 'tags') {
+            $this->tagMap = [];
+        }
+        $this->save();
+    }
+
+    public function setGoal(int $count, string $itemId): void
+    {
+        $goalMap = array_column($this->goals, null, 'id');
+        if (!isset($goalMap[$itemId])) {
+            if (!$count) {
+                return;
+            }
+            $this->goals[] = (object)['id' => $itemId, 'count' => $count];
+            $this->save();
+            return;
+        }
+        $goalMap[$itemId]->count = $count;
+        if ($count) {
+            $this->save();
+            return;
+        }
+        $this->goals = array_values(
+            array_filter(
+                $this->goals,
+                function ($goal) {
+                    return $goal->count;
+                }
+            )
+        );
+        $this->save();
+    }
+
+    public function modifyGoal(int $count, string $itemId): void
+    {
+        $goalMap = array_column($this->goals, null, 'id');
+        if (!isset($goalMap[$itemId])) {
+            if (!$count) {
+                return;
+            }
+            $this->goals[] = (object)['id' => $itemId, 'count' => $count];
+            $this->save();
+            return;
+        }
+        $goalMap[$itemId]->count += $count;
+        if ($goalMap[$itemId]->count) {
+            $this->save();
+            return;
+        }
+        $this->goals = array_values(
+            array_filter(
+                $this->goals,
+                function ($goal) {
+                    return $goal->count;
+                }
+            )
+        );
+        $this->save();
+    }
+
+    public function setCraft(string $itemId, ?int $count, ?string $variant): void
+    {
+        if (empty($this->crafting[$itemId])) {
+            $this->verifyCrafting($itemId, $variant);
+            $this->crafting[$itemId] = (object)[
+                'id' => $itemId,
+                'count' => $count,
+                'variant' => $variant,
+            ];
+            return;
+        }
+        if ($variant) {
+            $this->crafting[$itemId]->variant = $variant;
+        }
+        if ($count) {
+            $this->verifyCrafting($itemId, $this->crafting[$itemId]->variant);
+            $this->crafting[$itemId]->count = $count;
+        } else {
+            unset($this->crafting[$itemId]);
+        }
+        $this->save();
+    }
+
+    public function modifyCraft(string $itemId, int $count, ?string $variant): void
+    {
+        if (empty($this->crafting[$itemId])) {
+            if (!$count) {
+                return;
+            }
+            $this->setCraft($itemId, $count, $variant);
+            return;
+        }
+        if ($variant) {
+            if (!$this->craftingInputs($itemId, 1, $variant)) {
+                throw new \RuntimeException('Unknown variant ' . $variant . ' of ' . $itemId);
+            }
+            $this->crafting[$itemId]->variant = $variant;
+        }
+        if (!$count) {
+            $this->save();
+            return;
+        }
+        $this->crafting[$itemId]->count += $count;
+        if (!$this->crafting[$itemId]->count) {
+            unset($this->crafting[$itemId]);
+        }
+        $this->save();
     }
 }
