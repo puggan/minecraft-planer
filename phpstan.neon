@@ -1,0 +1,9 @@
+parameters:
+	reportUnmatchedIgnoredErrors: false
+	tmpDir: .phpstan.cache
+	level: 9
+	paths:
+		- .
+	excludePaths:
+		- vendor # not our code
+		- data # not code
