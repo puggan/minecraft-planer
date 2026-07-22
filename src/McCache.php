@@ -58,7 +58,7 @@ class McCache
 
     public function copyJson(): void
     {
-        $rootFiles = ['all_recipes_dump.json', 'item_remainders.json', 'player_inventory.json'];
+        $rootFiles = ['all_recipes_dump.json', 'item_remainders.json', 'item_tags.json', 'player_inventory.json'];
         foreach ($rootFiles as $rootFile) {
             if (is_file($this->mcPath . '/kubejs/exported/' . $rootFile)) {
                 copy($this->mcPath . '/kubejs/exported/' . $rootFile, $this->dataPath . '/' . $rootFile);
@@ -148,6 +148,10 @@ class McCache
 
                 case 'neoforge:intersection':
                     /** @var object{type: string, children: list<object{tag: string}>} $ingredient */
+                    return $this->ingredientToId($ingredient->children);
+
+                case 'neoforge:compound':
+                    /** @var object{type: string, children: list<object{item: string}>} $ingredient */
                     return $this->ingredientToId($ingredient->children);
 
                 default:
@@ -425,14 +429,25 @@ class McCache
                         'count' => $recipeOutput->count,
                     ];
                 } else {
+                    print_r($rawRecipe);
                     throw new \RuntimeException('unknown output format');
                 }
 
-                foreach ($recipeJson->input as $ingredient) {
-                    $input[] = (object)[
-                        'id' => $this->ingredientToId($ingredient),
-                        'count' => $ingredient->count,
-                    ];
+                if (is_array($recipeJson->input)) {
+                    $inputs = $recipeJson->input;
+                } else {
+                    $inputs = [$recipeJson->input];
+                }
+                try {
+                    foreach ($inputs as $ingredient) {
+                        $input[] = (object)[
+                            'id' => $this->ingredientToId($ingredient),
+                            'count' => $ingredient->count,
+                        ];
+                    }
+                } catch (\RuntimeException $e) {
+                    print_r($rawRecipe);
+                    throw $e;
                 }
                 break;
 
@@ -998,7 +1013,12 @@ class McCache
         /** @var array<string, list<Recipe>> $recipes */
         $recipes = [];
         foreach (self::rawRecipes($this->dataPath) as $rawRecipe) {
-            $recipe = $this->parseRecipe($rawRecipe);
+            try {
+                $recipe = $this->parseRecipe($rawRecipe);
+            } catch (\RuntimeException $e) {
+                $recipe = null;
+                echo $e, PHP_EOL;
+            }
             if ($recipe) {
                 foreach ($recipe->output as $output) {
                     $recipes[$output->id][] = $recipe;
@@ -1039,5 +1059,20 @@ class McCache
         file_put_contents($this->dataPath . '/recipes.json', json_encode($recipes, JSON_PRETTY_PRINT));
         file_put_contents($this->dataPath . '/itemMap.json', json_encode($this->itemMap, JSON_PRETTY_PRINT));
         file_put_contents($this->dataPath . '/items.json', json_encode(array_map('array_keys', $this->itemMap), JSON_PRETTY_PRINT));
+    }
+
+    /**
+     * @return array<string, list<Recipe>>
+     */
+    public static function recipes(string $dataDir): array
+    {
+        /**
+         * @var array<string, list<Recipe>> $recipes
+         */
+        $recipes = (array)json_decode(
+            file_get_contents($dataDir . '/recipes.json') ?: throw new \RuntimeException('empty recipes'),
+            flags: JSON_THROW_ON_ERROR
+        );
+        return $recipes;
     }
 }
