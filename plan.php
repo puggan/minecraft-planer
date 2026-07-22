@@ -9,13 +9,9 @@ use Puggan\MinecraftPlaner\McPlan;
 require __DIR__ . '/vendor/autoload.php';
 
 (static function (?string $action, array $parameters) {
-    if (!$action) {
-        throw new \RuntimeException('Missing action');
-    }
-
     $plan = new McPlan(__DIR__, null);
 
-    switch ($action) {
+    switch ($action ?? 'status') {
         case 'checkout':
             if (!isset($parameters[0])) {
                 throw new \RuntimeException('Missing parameter plan-name for checkout');
@@ -65,6 +61,8 @@ require __DIR__ . '/vendor/autoload.php';
             }
             if (!preg_match('#^(?<sign>[+-]?)(?<count>\d+)$#', trim($parameters[0]), $matches)) {
                 $plan->setCraft($parameters[0], null, $parameters[1] ?? null);
+                $plan->status();
+                break;
             }
             if (!isset($parameters[1])) {
                 throw new \RuntimeException('Missing parameter item-id for checkout');
@@ -74,6 +72,7 @@ require __DIR__ . '/vendor/autoload.php';
             } else {
                 $plan->modifyCraft($parameters[1], (int)$matches['count'], $parameters[2] ?? null);
             }
+            $plan->status();
             break;
 
         default:

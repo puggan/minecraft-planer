@@ -47,7 +47,7 @@ class McPlan
         $this->selectedPlan = $planName ?? $this->config->plan ?? 'main';
         $rawPlan = self::rawPlan($this->projectDir, $this->selectedPlan);
         $this->goals = $rawPlan->goals ?? [];
-        $this->crafting = $rawPlan->crafting ?? [];
+        $this->crafting = (array)($rawPlan->crafting ?? []);
         $this->inventories = $rawPlan->inventories ?? [];
         $this->items = $rawPlan->items ?? [];
         $this->tagMap = $rawPlan->items ?? [];
@@ -102,17 +102,19 @@ class McPlan
         if (empty($recipes)) {
             $recipes = McCache::recipes($this->dataDir);
         }
-        $nameParts = explode(':', $itemId, 2);
-        if (count($nameParts) !== 2) {
-            $nameParts = ['minecraft', $itemId];
-        }
-        $itemRecipes = $recipes[$nameParts[0]][$nameParts[1]] ?? [];
+        $itemRecipes = $recipes[$itemId] ?? [];
         if (!$itemRecipes) {
             return [];
         }
-        $craftingOrder = $this->crafting[$itemId];
+        if ($overrideVariant) {
+            $craftingOrder = (object)['id' => $itemId, 'variant' => $overrideVariant];
+        } elseif (isset($this->crafting[$itemId])) {
+            $craftingOrder = $this->crafting[$itemId];
+        } else {
+            $craftingOrder = (object)['id' => $itemId, 'variant' => null];
+        }
 
-        $variant = $overrideVariant ?? $craftingOrder->variant ?? null;
+        $variant = $craftingOrder->variant ?? null;
         if ($variant) {
             $recipesMap = array_column($itemRecipes, null, 'id');
             if (!isset($recipesMap[$variant])) {
@@ -143,7 +145,7 @@ class McPlan
         }
 
         $inputs = [];
-        foreach ($craftingRecipe->inputs as $input) {
+        foreach ($craftingRecipe->input as $input) {
             $inputId = $this->tagMap[$input->id] ?? $input->id;
             $inputs += [$inputId => 0];
             $inputs[$inputId] += $input->count * $crafts;
@@ -183,12 +185,11 @@ class McPlan
                 $done[$nextTodo] = true;
                 continue;
             }
-            // TODO #Tag
             if (isset($this->crafting[$nextTodo])) {
                 $inputs = $this->craftingInputs($nextTodo, $missing);
                 foreach ($inputs as $inputId => $inputCount) {
                     $missingItems += [$inputId => $itemCounts[$inputId] ?? 0];
-                    $missingItems[$inputId] -= $inputCount;
+                    $missingItems[$inputId] += $inputCount;
                     if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
                         $todo[] = $inputId;
                     }
@@ -331,16 +332,17 @@ class McPlan
                 'count' => $count,
                 'variant' => $variant,
             ];
+            $this->save();
             return;
         }
         if ($variant) {
             $this->crafting[$itemId]->variant = $variant;
         }
-        if ($count) {
+        if ($count === 0) {
+            unset($this->crafting[$itemId]);
+        } else {
             $this->verifyCrafting($itemId, $this->crafting[$itemId]->variant);
             $this->crafting[$itemId]->count = $count;
-        } else {
-            unset($this->crafting[$itemId]);
         }
         $this->save();
     }

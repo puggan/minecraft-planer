@@ -282,6 +282,7 @@ class McCache
 
         switch ($rawRecipe->type) {
             // Pattern & Key / 1 Result
+            case 'kubejs:shaped':
             case 'minecraft:crafting_shaped':
                 /**
                  * @var object{
@@ -326,6 +327,7 @@ class McCache
                 break;
 
             // Ingrediants / 1-Result
+            case 'kubejs:shapeless':
             case 'minecraft:crafting_shapeless':
                 /**
                  * @var object{
@@ -1015,7 +1017,8 @@ class McCache
         foreach (self::rawRecipes($this->dataPath) as $rawRecipe) {
             try {
                 $recipe = $this->parseRecipe($rawRecipe);
-            } catch (\RuntimeException $e) {
+            } catch (\Throwable $e) {
+                print_r($rawRecipe);
                 $recipe = null;
                 echo $e, PHP_EOL;
             }
