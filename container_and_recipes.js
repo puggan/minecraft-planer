@@ -49,7 +49,6 @@ ServerEvents.commandRegistry(
                         let registryOpsInstance = RegistryOpsClass.create(JsonOpsClass.INSTANCE, registryAccess);
 
                         let dumpedRecipes = [];
-                        let remainders = {};
 
                         let getCodec = (recipeObj) => {
                             try {
@@ -125,30 +124,6 @@ ServerEvents.commandRegistry(
                                         errors: errors
                                     }
                                 );
-
-                                // Capture Crafting Remainders
-                                try {
-                                    let ingredients = recipeObj.getIngredients ? recipeObj.getIngredients() : null;
-                                    if (ingredients) {
-                                        ingredients.forEach(
-                                            ing => {
-                                                ing.getItems().forEach(
-                                                    stack => {
-                                                        if (!stack.empty) {
-                                                            let remainder = stack.getCraftingRemainder();
-                                                            if (remainder && !remainder.empty) {
-                                                                remainders[stack.id.toString()] = remainder.id.toString();
-                                                            }
-                                                        }
-                                                    }
-                                                );
-                                            }
-                                        );
-                                    }
-                                } catch (e) {
-                                    // Ignored for non-standard ingredients
-                                    console.error('Failed parse ingredients remainders');
-                                }
                             }
                         );
 
@@ -160,9 +135,48 @@ ServerEvents.commandRegistry(
                             }
                         );
 
-                        JsonIO.write('kubejs/exported/item_remainders.json', remainders);
-
                         console.log(`[Recipe Dump] Successfully exported ${dumpedRecipes.length} recipes!`);
+
+                        let remainders = {};
+
+                        try {
+                            let BuiltInRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
+                            let itemRegistry = BuiltInRegistries.ITEM;
+
+                            itemRegistry.entrySet().forEach(entry => {
+                                let itemId = entry.getKey().location().toString();
+                                let stack = Item.of(itemId);
+
+                                // Fetch remainder directly from the Item or ItemStack
+                                if (stack && !stack.empty) {
+                                    let remainder = null;
+
+                                    // KubeJS / Native Item methods for remainder
+                                    if (typeof stack.getCraftingRemainder === 'function') {
+                                        remainder = stack.getCraftingRemainder();
+                                    } else if (stack.getItem && typeof stack.getItem().getCraftingRemainder === 'function') {
+                                        remainder = stack.getItem().getCraftingRemainder();
+                                    } else if (stack.hasCraftingRemainingItem && stack.hasCraftingRemainingItem()) {
+                                        remainder = stack.getCraftingRemainingItem();
+                                    }
+
+                                    // Extract ID if a valid remainder stack/item exists
+                                    if (remainder && !remainder.empty) {
+                                        let remainderId = remainder.id ? remainder.id.toString() : (remainder.getItem ? remainder.getItem().arch$registryName().toString() : null);
+
+                                        // Ignore self-referencing remainders or invalid air items
+                                        if (remainderId && remainderId !== 'minecraft:air' && remainderId !== itemId) {
+                                            remainders[itemId] = remainderId;
+                                        }
+                                    }
+                                }
+                            });
+
+                            JsonIO.write('kubejs/exported/item_remainders.json', remainders);
+                            console.log(`[Exporter] Successfully exported ${Object.keys(remainders).length} crafting remainders!`);
+                        } catch (e) {
+                            console.error('Failed to export remainders: ' + e);
+                        }
 
                         let executor = ctx.getSource().getPlayer();
                         if (executor) {
@@ -173,25 +187,30 @@ ServerEvents.commandRegistry(
                         try {
                             let tagsDump = {};
 
-                            // Iterate over all registered item IDs and map their tags
-                            Item.getItemTypes().forEach(
-                                item => {
-                                    let itemId = item.arch$registryName().toString();
-                                    let stack = Item.of(itemId);
+                            // Load Vanilla BuiltInRegistries class
+                            let BuiltInRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
+                            let itemRegistry = BuiltInRegistries.ITEM;
 
-                                    stack.getTags().forEach(
-                                        tagLoc => {
-                                            let tagId = '#' + tagLoc.toString();
-                                            if (!tagsDump[tagId]) {
-                                                tagsDump[tagId] = [];
-                                            }
-                                            if (!tagsDump[tagId].includes(itemId)) {
-                                                tagsDump[tagId].push(itemId);
-                                            }
+                            // Iterate through every item in the registry
+                            itemRegistry.entrySet().forEach(entry => {
+                                let itemId = entry.getKey().location().toString();
+                                let stack = Item.of(itemId);
+
+                                if (stack && stack.getTags) {
+                                    stack.getTags().forEach(tagLoc => {
+                                        // Compatible with both TagKey and ResourceLocation types
+                                        let tagStr = tagLoc.location ? tagLoc.location().toString() : tagLoc.toString();
+                                        let tagId = '#' + tagStr;
+
+                                        if (!tagsDump[tagId]) {
+                                            tagsDump[tagId] = [];
                                         }
-                                    );
+                                        if (!tagsDump[tagId].includes(itemId)) {
+                                            tagsDump[tagId].push(itemId);
+                                        }
+                                    });
                                 }
-                            );
+                            });
 
                             JsonIO.write('kubejs/exported/item_tags.json', tagsDump);
                             console.log(`[Exporter] Exported ${Object.keys(tagsDump).length} item tags!`);
