@@ -50,7 +50,7 @@ class McPlan
         $this->crafting = (array)($rawPlan->crafting ?? []);
         $this->inventories = $rawPlan->inventories ?? [];
         $this->items = $rawPlan->items ?? [];
-        $this->tagMap = $rawPlan->items ?? [];
+        $this->tagMap = (array) ($rawPlan->tagMap ?? []);
         // TODO load inventoryItems
     }
 
@@ -188,6 +188,9 @@ class McPlan
             if (isset($this->crafting[$nextTodo])) {
                 $inputs = $this->craftingInputs($nextTodo, $missing);
                 foreach ($inputs as $inputId => $inputCount) {
+                    if (isset($this->tagMap[$inputId])) {
+                        $inputId = $this->tagMap[$inputId];
+                    }
                     $missingItems += [$inputId => $itemCounts[$inputId] ?? 0];
                     $missingItems[$inputId] += $inputCount;
                     if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
@@ -227,6 +230,7 @@ class McPlan
                     'crafting' => $this->crafting,
                     'inventories' => $this->inventories,
                     'items' => $this->items,
+                    'tagMap' => $this->tagMap,
                 ],
                 JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT
             ) . PHP_EOL
