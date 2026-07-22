@@ -39,12 +39,12 @@ class McConfig
     /**
      * @param ConfigObject $config
      */
-    public static function path(object $config): string
+    public static function path(object $config, bool $allowMissingJson = false): string
     {
         if (empty($config->path) || !is_string($config->path) || !is_dir($config->path) || !is_dir($config->path . '/kubejs/exported/containers')) {
             throw new \RuntimeException('invalid path in ./config.json');
         }
-        if (!is_file($config->path . '/kubejs/exported/all_recipes_dump.json')) {
+        if (!$allowMissingJson && !is_file($config->path . '/kubejs/exported/all_recipes_dump.json')) {
             throw new \RuntimeException('all_recipes_dump.json not found');
         }
         return $config->path;
@@ -102,7 +102,7 @@ class McConfig
 
     public static function installScript(string $projectDir): void
     {
-        $mcPath = self::path(self::loadConfig($projectDir));
+        $mcPath = self::path(self::loadConfig($projectDir), true);
 
         $containerPath = $mcPath . '/kubejs/exported/containers';
         if (!is_dir($containerPath)) {
