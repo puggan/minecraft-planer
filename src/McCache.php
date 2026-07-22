@@ -995,7 +995,7 @@ class McCache
             throw new \RuntimeException('Broken recipe: ' . $rawRecipe->id);
         }
 
-        if (count($input) === 1 && count($output) === 1 && (array)$input[0] === (array)$output[0]) {
+        if (count($input) === 1 && count($output) === 1 && $input[0]->id === $output[0]->id && $input[0]->count === $output[0]->count) {
             return null;
         }
 
