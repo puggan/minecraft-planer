@@ -239,12 +239,22 @@ class McPlan
 
     public function status(): void
     {
+        $red   = "\033[31m";
+        $blue  = "\033[94m";
+        $reset = "\033[0m";
+
         echo '# Plan: ', $this->selectedPlan, PHP_EOL;
         $missingItems = $this->missingItems(true);
         if ($missingItems) {
             echo 'Items still missing:', PHP_EOL;
             foreach ($missingItems as $missingItemId => $missingItemCount) {
-                echo abs($missingItemCount), 'x ', $missingItemId, PHP_EOL;
+                $status = 'missing';
+                $statusColor = $red;
+                if (isset($this->crafting[$missingItemId])) {
+                    $status = 'crafting';
+                    $statusColor = $blue;
+                }
+                echo '  ', abs($missingItemCount), 'x ', $missingItemId, " {$statusColor}[{$status}]{$reset}", PHP_EOL;
             }
         }
     }
