@@ -57,15 +57,19 @@ require __DIR__ . '/vendor/autoload.php';
 
         case 'craft':
             if (!isset($parameters[0])) {
-                throw new \RuntimeException('Missing parameter item-id for checkout');
+                throw new \RuntimeException('Missing parameter item-id for craft');
             }
             if (!preg_match('#^(?<sign>[+-]?)(?<count>\d+)$#', trim($parameters[0]), $matches)) {
-                $plan->setCraft($parameters[0], null, $parameters[1] ?? null);
+                if (!isset($parameters[1]) || $parameters[1] === '?') {
+                    $plan->listCraft($parameters[0]);
+                    break;
+                }
+                $plan->setCraft($parameters[0], null, $parameters[1]);
                 $plan->status();
                 break;
             }
             if (!isset($parameters[1])) {
-                throw new \RuntimeException('Missing parameter item-id for checkout');
+                throw new \RuntimeException('Missing parameter item-id for craft');
             }
             if (!$matches['sign']) {
                 $plan->setCraft($parameters[1], (int)$matches['count'], $parameters[2] ?? null);
@@ -75,6 +79,21 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->status();
             break;
 
+        case 'tag':
+            if (!isset($parameters[0])) {
+                throw new \RuntimeException('Missing parameter tag-id');
+            }
+            if (isset($parameters[1])) {
+                $plan->setTag($parameters[0], $parameters[1]);
+                $plan->status();
+                break;
+            }
+            if ($parameters[0] === 'auto') {
+                $plan->autoTags($parameters[0]);
+                break;
+            }
+            $plan->listTag($parameters[0]);
+            break;
         default:
             throw new \RuntimeException('Unknown action: ' . $action);
     }

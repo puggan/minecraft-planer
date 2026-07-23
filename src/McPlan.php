@@ -17,6 +17,14 @@ namespace Puggan\MinecraftPlaner;
  *      items?: list<ItemStack>,
  *      tagMap?: array<string, string>,
  *  }
+ * @phpstan-type MissingItemRow object{
+ *     id: string,
+ *     needed: int,
+ *     missing: int,
+ *     crafted: int,
+ *     inventory: int,
+ *     status: string
+ * }
  */
 class McPlan
 {
@@ -30,7 +38,7 @@ class McPlan
     public array $goals = [];
     /** @var array<string, CraftingObject> */
     public array $crafting = [];
-    /** @var array array<string, string> */
+    /** @var array array<string, string|ItemStack> */
     public array $tagMap = [];
     /** @var array list<string> */
     public array $inventories = [];
@@ -50,8 +58,13 @@ class McPlan
         $this->crafting = (array)($rawPlan->crafting ?? []);
         $this->inventories = $rawPlan->inventories ?? [];
         $this->items = $rawPlan->items ?? [];
-        $this->tagMap = (array) ($rawPlan->tagMap ?? []);
-        // TODO load inventoryItems
+        $this->tagMap = (array)($rawPlan->tagMap ?? []);
+        if ($this->inventories) {
+            $mcPath = McConfig::path($this->config);
+            foreach ($this->inventories as $inventoryName) {
+                $this->loadInventory($inventoryName, $mcPath);
+            }
+        }
     }
 
     /**
@@ -146,9 +159,18 @@ class McPlan
 
         $inputs = [];
         foreach ($craftingRecipe->input as $input) {
-            $inputId = $this->tagMap[$input->id] ?? $input->id;
+            if (empty($this->tagMap[$input->id])) {
+                $inputId = $input->id;
+                $count = $input->count * $crafts;
+            } elseif (is_string($this->tagMap[$input->id])) {
+                $inputId = $this->tagMap[$input->id];
+                $count = $input->count * $crafts;
+            } else {
+                $inputId = $this->tagMap[$input->id]->id;
+                $count = $input->count * $crafts * $this->tagMap[$input->id]->count;
+            }
             $inputs += [$inputId => 0];
-            $inputs[$inputId] += $input->count * $crafts;
+            $inputs[$inputId] += $count;
         }
 
         return $inputs;
@@ -165,47 +187,82 @@ class McPlan
     }
 
     /**
-     * @return array<string, int>
+     * @return array<string, MissingItemRow>
      */
-    public function missingItems(bool $includeInventories): array
+    public function itemStatus(bool $includeInventories): array
     {
         $itemCounts = $this->itemCount($includeInventories);
+        /** @var array<string, MissingItemRow> $missingItems */
         $missingItems = [];
         $todo = [];
         $done = [];
         foreach ($this->goals as $item) {
-            $missingItems += [$item->id => $itemCounts[$item->id] ?? 0];
-            $missingItems[$item->id] -= $item->count;
+            $missingItem = (object)[
+                'id' => $item->id,
+                'needed' => 0,
+                'missing' => $itemCounts[$item->id] ?? 0,
+                'crafted' => 0,
+                'inventory' => $itemCounts[$item->id] ?? 0,
+                'status' => 'missing',
+            ];
+            $missingItems += [$item->id => $missingItem];
+            $missingItems[$item->id]->missing -= $item->count;
+            $missingItems[$item->id]->needed += $item->count;
             $todo[] = $item->id;
         }
+
         while ($todo) {
             $nextTodo = array_pop($todo);
-            $missing = $missingItems[$nextTodo];
-            if ($missing >= 0) {
+            $missingItem = $missingItems[$nextTodo];
+            if ($missingItem->missing >= 0) {
+                if ($missingItem->inventory) {
+                    $missingItem->status = 'inventory';
+                }
+                if ($missingItem->crafted) {
+                    $missingItem->status = 'crafted';
+                }
                 $done[$nextTodo] = true;
                 continue;
             }
             if (isset($this->crafting[$nextTodo])) {
-                $inputs = $this->craftingInputs($nextTodo, $missing);
-                foreach ($inputs as $inputId => $inputCount) {
-                    if (isset($this->tagMap[$inputId])) {
-                        $inputId = $this->tagMap[$inputId];
+                $inputs = $this->craftingInputs($nextTodo, $missingItem->missing);
+                if ($inputs) {
+                    $missingItem->status = 'crafted';
+                    $crafted = abs($missingItem->missing);
+                    if (isset($this->crafting[$nextTodo]->limit) && $this->crafting[$nextTodo]->limit < $crafted) {
+                        $crafted = $this->crafting[$nextTodo]->limit;
                     }
-                    $missingItems += [$inputId => $itemCounts[$inputId] ?? 0];
-                    $missingItems[$inputId] += $inputCount;
-                    if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
-                        $todo[] = $inputId;
+                    $missingItem->crafted += $crafted;
+                    foreach ($inputs as $inputId => $inputCount) {
+                        if (isset($this->tagMap[$inputId])) {
+                            $inputId = $this->tagMap[$inputId];
+                        }
+                        if (isset($missingItems[$inputId])) {
+                            $inputItem = $missingItems[$inputId];
+                        } else {
+                            $inputItem = (object)[
+                                'id' => $inputId,
+                                'needed' => 0,
+                                'missing' => $itemCounts[$inputId] ?? 0,
+                                'crafted' => 0,
+                                'inventory' => $itemCounts[$inputId] ?? 0,
+                                'status' => $inputCount ? 'missing' : 'catalyst',
+                            ];
+                            $missingItems[$inputId] = $inputItem;
+                        }
+                        $inputItem->missing += $inputCount;
+                        $inputItem->needed -= $inputCount;
+
+                        if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
+                            $todo[] = $inputId;
+                        }
                     }
                 }
             }
+            $done[$nextTodo] = true;
         }
 
-        return array_filter(
-            $missingItems,
-            static function ($count) {
-                return $count < 0;
-            }
-        );
+        return $missingItems;
     }
 
     public function checkout(string $newPlanName): self
@@ -239,23 +296,24 @@ class McPlan
 
     public function status(): void
     {
-        $red   = "\033[31m";
-        $blue  = "\033[94m";
+        $red = "\033[31m";
+        $green = "\033[92m";
+        $blue = "\033[94m";
+        $yellow = "\033[93m";
         $reset = "\033[0m";
 
         echo '# Plan: ', $this->selectedPlan, PHP_EOL;
-        $missingItems = $this->missingItems(true);
-        if ($missingItems) {
-            echo 'Items still missing:', PHP_EOL;
-            foreach ($missingItems as $missingItemId => $missingItemCount) {
-                $status = 'missing';
-                $statusColor = $red;
-                if (isset($this->crafting[$missingItemId])) {
-                    $status = 'crafting';
-                    $statusColor = $blue;
-                }
-                echo '  ', abs($missingItemCount), 'x ', $missingItemId, " {$statusColor}[{$status}]{$reset}", PHP_EOL;
-            }
+        echo 'Items still missing:', PHP_EOL;
+        foreach ($this->itemStatus(true) as $missingItem) {
+            $statusColor = match ($missingItem->status) {
+                'missing' => $red,
+                'crafted' => $blue,
+                'catalyst' => $yellow,
+                'inventory' => $green,
+                default => $reset,
+            };
+            $missing = $missingItem->missing < 0 ? -$missingItem->missing : 0;
+            echo "  {$missing} of {$missingItem->needed} {$missingItem->id} {$statusColor}[{$missingItem->status}]{$reset}", PHP_EOL;
         }
     }
 
@@ -385,5 +443,177 @@ class McPlan
             unset($this->crafting[$itemId]);
         }
         $this->save();
+    }
+
+    private function loadInventory(string $inventoryName, string $mcPath): void
+    {
+        $player = in_array($inventoryName, ['player', 'player_inventory', 'player_inventory.json']);
+        $filePath = ($player ? '/player_inventory' : '/containers/' . $inventoryName) . '.json';
+        if ($mcPath && is_file($mcPath . '/kubejs/exported' . $filePath)) {
+            $rawJson = file_get_contents($mcPath . '/kubejs/exported' . $filePath);
+        //} elseif (is_file($this->dataDir . $filePath)) {
+        //    $rawJson = file_get_contents($this->dataDir . $filePath);
+        } else {
+            return;
+        }
+
+        if (!$rawJson) {
+            return;
+        }
+        /** @var object{items: list<ItemStack>} $rawInventory */
+        $rawInventory = json_decode($rawJson, flags: JSON_THROW_ON_ERROR);
+        $this->inventoriesItems = self::mergeInventories($this->inventoriesItems, $rawInventory->items);
+    }
+
+    /**
+     * @param list<ItemStack> $lists
+     * @return list<ItemStack>
+     */
+    public static function mergeInventories(array ...$lists): array
+    {
+        $itemMap = [];
+        foreach ($lists as $list) {
+            foreach ($list as $item) {
+                $itemMap += [$item->id => 0];
+                $itemMap[$item->id] += $item->count;
+            }
+        }
+        ksort($itemMap);
+
+        $newLists = [];
+        foreach ($itemMap as $itemId => $itemCount) {
+            if (!$itemCount) {
+                continue;
+            }
+            $newLists[] = (object)[
+                'count' => $itemCount,
+                'id' => $itemId
+            ];
+        }
+
+        return $newLists;
+    }
+
+    public function listCraft(string $baseItemId): void
+    {
+        static $recipes;
+        if (empty($recipes)) {
+            $recipes = McCache::recipes($this->dataDir);
+        }
+
+        $itemIds = self::expandTag($this->dataDir, $baseItemId);
+        if (!$itemIds) {
+            echo '# ERROR: empty tag', PHP_EOL;
+            return;
+        }
+        $multi = count($itemIds) > 1 || $baseItemId !== $itemIds[0];
+        if (!$multi) {
+            $itemId = $itemIds[0];
+            if (empty($recipes[$itemId])) {
+                echo '# ERROR: no recipes for ', $itemId, PHP_EOL;
+                return;
+            }
+            echo '# recipes for ', $itemId, PHP_EOL;
+            foreach ($recipes[$itemId] as $recipe) {
+                echo '  * ', $recipe->id, ' <- ', json_encode($recipe->input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), PHP_EOL;
+            }
+            return;
+        }
+
+        echo '# variants of tag ', $baseItemId, PHP_EOL;
+        foreach ($itemIds as $itemId) {
+            if (empty($recipes[$itemId])) {
+                echo '  * ', $itemId, ': no crafting', PHP_EOL;
+                continue;
+            }
+            echo '  * ', $itemId, ':', PHP_EOL;
+            foreach ($recipes[$itemId] as $recipe) {
+                echo '    * ', $recipe->id, ' <- ', json_encode($recipe->input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), PHP_EOL;
+            }
+        }
+    }
+
+    private static function expandTag(string $dataDir, string $tagId)
+    {
+        /** @var array<string, list<string> $rawTags */
+        static $rawTags;
+        if (str_contains($tagId, '|')) {
+            $itemMap = [];
+            $tagIds = explode('|', $tagId);
+            foreach ($tagIds as $tagId) {
+                $tagItems = self::expandTag($dataDir, $tagId);
+                $itemMap += array_combine($tagItems, $tagItems);
+            }
+            return array_values($itemMap);
+        }
+
+        if ($tagId[0] !== '#') {
+            return [$tagId];
+        }
+
+        if (!isset($rawTags)) {
+            $rawTags = json_decode(
+                file_get_contents($dataDir . '/item_tags.json') ?: throw new \RuntimeException('Empty item_tags.json'),
+                true,
+                flags: JSON_THROW_ON_ERROR
+            );
+        }
+
+        return $rawTags[$tagId] ?? [];
+    }
+    public function listTag(string $tagId): void
+    {
+        $selected = $this->tagMap[$tagId] ?? null;
+        echo '# Included in Tag: ', $tagId, PHP_EOL;
+        foreach (self::expandTag($this->dataDir, $tagId) as $itemId) {
+            echo '  * ', $itemId, $selected === $itemId ? ' (current)' : '', PHP_EOL;
+        }
+    }
+
+    public function setTag(string $tagId, ?string $itemId): void
+    {
+        if (!$itemId) {
+            if (!isset($this->tagMap[$tagId])) {
+                return;
+            }
+            unset($this->tagMap[$tagId]);
+            $this->save();
+            return;
+        }
+        $this->tagMap[$tagId] = $itemId;
+        ksort($this->tagMap);
+        $this->save();
+    }
+
+    public function autoTags(string $int): void
+    {
+        $updates = 0;
+        foreach ($this->itemStatus(true) as $itemRow) {
+            if (isset($this->tagMap[$itemRow->id])) {
+                continue;
+            }
+            if ($itemRow->id[0] !== '#') {
+                continue;
+            }
+            $expanded = self::expandTag($this->dataDir, $itemRow->id);
+            if (!$expanded) {
+                echo 'NO targets for ', $itemRow->id, PHP_EOL;
+                continue;
+            }
+
+            $matchCount = count($expanded);
+            if ($matchCount !== 1) {
+                echo $matchCount, ' targets for ', $itemRow->id, ': ', implode(', ', $expanded), PHP_EOL;
+                continue;
+            }
+
+            $this->tagMap[$itemRow->id] = $expanded[0];
+            $updates++;
+            echo 'Matching ', $itemRow->id, ' -> ', $this->tagMap[$itemRow->id], PHP_EOL;
+        }
+        if ($updates) {
+            $this->save();
+        }
+        print_r($this->tagMap);
     }
 }
