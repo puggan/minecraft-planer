@@ -1272,20 +1272,33 @@ class McCache
 
         /** @var array<string, list<Recipe>> $recipes */
         $recipes = [];
+        $tried = 0;
+        $ok = 0;
+        $failed = 0;
         foreach (self::rawRecipes($this->dataPath) as $rawRecipe) {
             try {
+                $tried++;
                 $recipe = $this->parseRecipe($rawRecipe);
             } catch (\Throwable $e) {
+                $failed++;
                 print_r($rawRecipe);
                 $recipe = null;
                 echo $e, PHP_EOL;
             }
             if ($recipe) {
+                $ok++;
                 foreach ($recipe->output as $output) {
                     $recipes[$output->id][] = $recipe;
                 }
             }
         }
+        $procent = floor(100 * $ok / $tried);
+        $missing = $tried - $ok;
+        $skipped = $missing - $failed;
+        echo "Parsed {$ok} of {$tried} Recipes [{$procent}%]";
+        echo $skipped ? " {$skipped} skipped" : '';
+        echo $failed ? " {$failed} failed" : '';
+        echo PHP_EOL;
 
         foreach (self::rawPlayerInventory($this->dataPath) as $item) {
             $this->itemMapAdd('player', $item->id, $item->count);
@@ -1317,9 +1330,9 @@ class McCache
             ksort($this->itemMap[$itemNameSpace]);
         }
 
-        file_put_contents($this->dataPath . '/recipes.json', json_encode($recipes, JSON_PRETTY_PRINT));
-        file_put_contents($this->dataPath . '/itemMap.json', json_encode($this->itemMap, JSON_PRETTY_PRINT));
-        file_put_contents($this->dataPath . '/items.json', json_encode(array_map('array_keys', $this->itemMap), JSON_PRETTY_PRINT));
+        file_put_contents($this->dataPath . '/recipes.json', json_encode($recipes, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->dataPath . '/itemMap.json', json_encode($this->itemMap, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->dataPath . '/items.json', json_encode(array_map('array_keys', $this->itemMap), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
     }
 
     /**
