@@ -18,12 +18,14 @@ namespace Puggan\MinecraftPlaner;
  *      json: object,
  *  }
  *
- * @phpstan-type ItemStack object{count: int, id: string}
+ * @phpstan-type ItemStack object{count: int, id: string, type?: string}
+ * @phpstan-type TypedItemStack object{count: int, id: string, type: "item"|"fluid"|"chemical"}
  *
  * @phpstan-type Recipe object{
  *      id: string,
  *      type: string,
- *      output: list<ItemStack>,
+ *      time: ?int,
+ *      output: list<TypedItemStack>,
  *      input: list<ItemStack>,
  *  }
  *
@@ -273,12 +275,211 @@ class McCache
      * @param RawRecipe $rawRecipe
      * @return ?(\stdClass&Recipe)
      */
+    private function parseCustomMachineRecipe(object $rawRecipe): ?\stdClass
+    {
+        /**
+         * @var object{
+         *      machine: string,
+         *      time: int,
+         *      requirements: list<
+         *          object{
+         *              type: "custommachinery:item",
+         *              mode: "input"|"output",
+         *              chance?: float,
+         *              ingredient: (
+         *                  object{count: int, item: string}
+         *                  |object{count: int, tag: string}
+         *              )
+         *          }
+         *          |object{type: "custommachinery:structure"|"custommachinery:energy_per_tick"}
+         *          |object{
+         *              type: "custommachinery:chemical",
+         *              mode: "input"|"output",
+         *              chemical: string,
+         *              amount: int,
+         *          }
+         *      >
+         *      |object{
+         *          type: "custommachinery:item",
+         *          mode: "input"|"output",
+         *          chance?: float,
+         *          ingredient: (
+         *              object{count: int, item: string}
+         *              |object{count: int, tag: string}
+         *          )
+         *      }
+         *      |object{type: "custommachinery:structure"|"custommachinery:energy_per_tick"}
+         *      |object{
+         *          type: "custommachinery:chemical",
+         *          mode: "input"|"output",
+         *          chemical: string,
+         *          amount: int,
+         *      }
+         *  } $recipeJson
+         */
+        $recipeJson = $rawRecipe->json;
+
+        /** @var Recipe&\stdClass $recipe */
+        $recipe = (object)[
+            'id' => $rawRecipe->id,
+            'type' => $rawRecipe->type,
+            'time' => $recipeJson->time,
+            'output' => [],
+            'input' => [],
+        ];
+
+        // $generatesPower = false;
+        $sideEffect = false;
+        $requirements = is_object($recipeJson->requirements) ? [$recipeJson->requirements] : $recipeJson->requirements;
+        foreach ($requirements as $requirement) {
+            $multiplier = str_ends_with($requirement->type, '_per_tick') ? $recipeJson->time : 1;
+            switch ($requirement->type) {
+                case 'custommachinery:dimension':
+                case 'custommachinery:heat_per_tick':
+                case 'custommachinery:position':
+                case 'custommachinery:structure':
+                case 'custommachinery:temperature':
+                case 'custommachinery:weather':
+                    continue 2;
+
+                case 'custommachinery:command':
+                    $sideEffect = true;
+                    continue 2;
+
+                case 'custommachinery:energy':
+                case 'custommachinery:energy_per_tick':
+                    if ($requirement->mode === 'output') {
+                        // $generatesPower = true;
+                        $sideEffect = true;
+                    }
+                    continue 2;
+
+                case 'custommachinery:chemical':
+                case 'custommachinery:chemical_per_tick':
+                    switch ($requirement->mode) {
+                        case 'input':
+                            $recipe->input[] = (object)[
+                                'id' => $requirement->chemical,
+                                'count' => $requirement->amount * $multiplier,
+                            ];
+                            break;
+
+                        case 'output':
+                            $recipe->output[] = (object)[
+                                'id' => $requirement->chemical,
+                                'count' => $requirement->amount * $multiplier,
+                                'type' => 'chemical',
+                            ];
+                            break;
+
+                        default:
+                            throw new \RuntimeException('unknown mode: ' . $requirement->mode);
+                    }
+                    break;
+
+                case 'custommachinery:fluid':
+                case 'custommachinery:fluid_per_tick':
+                    switch ($requirement->mode) {
+                        case 'input':
+                            $recipe->input[] = (object)[
+                                'id' => $requirement->ingredient->fluid,
+                                'count' => $requirement->ingredient->amount * $multiplier,
+                            ];
+                            break;
+
+                        case 'output':
+                            $recipe->output[] = (object)[
+                                'id' => $requirement->ingredient->fluid,
+                                'count' => $requirement->ingredient->amount * $multiplier,
+                                'type' => 'fluid',
+                            ];
+                            break;
+
+                        default:
+                            throw new \RuntimeException('unknown mode: ' . $requirement->mode);
+                    }
+                    break;
+
+                case 'custommachinery:item':
+                    switch ($requirement->mode) {
+                        case 'input':
+                            $multiplier = isset($requirement->chance) && $requirement->chance === 0 ? 0 : 1;
+                            $recipe->input[] = (object)[
+                                'id' => $this->ingredientToId($requirement->ingredient),
+                                'count' => $requirement->ingredient->count * $multiplier,
+                            ];
+                            break;
+
+                        case 'output':
+                            $recipe->output[] = (object)[
+                                'id' => $this->ingredientToId($requirement->ingredient),
+                                'count' => $requirement->ingredient->count,
+                                'type' => 'item',
+                            ];
+                            break;
+
+                        default:
+                            throw new \RuntimeException('unknown mode: ' . $requirement->mode);
+                    }
+                    break;
+
+                case 'custommachinery:entity':
+                    $recipe->input[] = (object)[
+                        'id' => $requirement->filter,
+                        'count' => 0,
+                    ];
+                    break;
+
+                case 'custommachinery:block':
+                    switch ($requirement->action) {
+                        case 'REPLACE_DESTROY':
+                            /*$recipe->input[] = (object)[
+                                'id' => $requirement->filter->state,
+                                'count' => 1,
+                            ];*/
+                            $recipe->output[] = (object)[
+                                'id' => $requirement->block,
+                                'count' => 1,
+                                'type' => 'item',
+                            ];
+                            break;
+                        default:
+                            throw new \RuntimeException('unknown action: ' . $requirement->action);
+                    }
+                    break;
+
+                case 'custommachinery:loot_table':
+                    $recipe->output[] = (object)[
+                        'id' => 'loot:' . $requirement->table,
+                        'count' => 1,
+                        'type' => 'item',
+                    ];
+                    break;
+
+                default:
+                    print_r($rawRecipe);
+                    throw new \RuntimeException('unknown requirement type: ' . $requirement->type);
+            }
+        }
+        if (!$recipe->output && $sideEffect) {
+            return null;
+        }
+        return $recipe;
+    }
+    /**
+     * @param RawRecipe $rawRecipe
+     * @return ?(\stdClass&Recipe)
+     */
     private function parseRecipe(object $rawRecipe): ?\stdClass
     {
-        /** @var list<ItemStack> $output */
-        $output = [];
-        /** @var list<ItemStack> $input */
-        $input = [];
+        /** @var Recipe&\stdClass $recipe */
+        $recipe = (object)[
+            'id' => $rawRecipe->id,
+            'type' => $rawRecipe->type,
+            'time' => null,
+            'output' => [],
+            'input' => [],
+        ];
 
         switch ($rawRecipe->type) {
             case 'casting:fuel':
@@ -306,7 +507,12 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                $output[] = $recipeJson->result;
+                $recipe->time = 10; // RFUtilityCrafter in slow-mode is 1 craft every 10 tick
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->result->id,
+                    'count' => $recipeJson->result->count,
+                    'type' => 'item'
+                ];
                 $inputByType = [];
                 foreach (array_count_values(str_split(implode('', $recipeJson->pattern))) as $patternKey => $count) {
                     if ($patternKey === ' ') {
@@ -325,7 +531,7 @@ class McCache
                 }
                 ksort($inputByType);
                 foreach ($inputByType as $itemId => $value) {
-                    $input[] = (object)[
+                    $recipe->input[] = (object)[
                         'count' => $value,
                         'id' => $itemId,
                     ];
@@ -347,7 +553,12 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                $output[] = $recipeJson->result;
+                $recipe->time = 10; // RFUtilityCrafter in slow-mode is 1 craft every 10 tick
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->result->id,
+                    'count' => $recipeJson->result->count,
+                    'type' => 'item'
+                ];
                 $inputByType = [];
                 foreach ($recipeJson->ingredients as $ingredient) {
                     try {
@@ -362,7 +573,7 @@ class McCache
                     }
                 }
                 foreach ($inputByType as $itemId => $value) {
-                    $input[] = (object)[
+                    $recipe->input[] = (object)[
                         'count' => $value,
                         'id' => $itemId,
                     ];
@@ -381,7 +592,17 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                $output[] = $recipeJson->result;
+                $recipe->time = match ($rawRecipe->type) {
+                    'minecraft:blasting' => 100,
+                    'minecraft:smelting' => 200,
+                    'minecraft:stonecutting' => 10, // AE2 Molecular Assembler without upgrades
+                    default => throw new \RuntimeException('unknown recipe type: ' . $recipeJson->type),
+                };
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->result->id,
+                    'count' => $recipeJson->result->count,
+                    'type' => 'item'
+                ];
                 try {
                     $itemId = $this->ingredientToId($recipeJson->ingredient);
                 } catch (\RuntimeException $e) {
@@ -389,7 +610,7 @@ class McCache
                     throw $e;
                 }
                 if ($itemId) {
-                    $input[] = (object)[
+                    $recipe->input[] = (object)[
                         'count' => 1,
                         'id' => $itemId,
                     ];
@@ -419,22 +640,24 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                /*
-                    $output[] = (object)[
-                        'id' => $recipeJson->output->id,
-                        'count' => $recipeJson->output->amount ?? $recipeJson->output->count,
-                    ];
-                */
+                $recipe->time = match ($rawRecipe->type) {
+                    'casting:melting' => 300,
+                    'mekanism:evaporating' => 0.005,
+                    'mekanism:crushing' => 200,
+                    default => throw new \RuntimeException('unknown recipe type: ' . $recipeJson->type),
+                };
                 $recipeOutput = $recipeJson->output;
                 if (property_exists($recipeOutput, 'amount')) {
-                    $output[] = (object)[
+                    $recipe->output[] = (object)[
                         'id' => $recipeJson->output->id,
                         'count' => $recipeOutput->amount,
+                        'type' => 'fluid',
                     ];
                 } else if (property_exists($recipeOutput, 'count')) {
-                    $output[] = (object)[
+                    $recipe->output[] = (object)[
                         'id' => $recipeJson->output->id,
                         'count' => $recipeOutput->count,
+                        'type' => 'item',
                     ];
                 } else {
                     print_r($rawRecipe);
@@ -449,13 +672,13 @@ class McCache
                 try {
                     foreach ($inputs as $ingredient) {
                         if (property_exists($ingredient, 'fluid')) {
-                            $input[] = (object)[
+                            $recipe->input[] = (object)[
                                 'id' => $ingredient->fluid,
                                 'count' => $ingredient->amount,
                             ];
                             continue;
                         }
-                        $input[] = (object)[
+                        $recipe->input[] = (object)[
                             'id' => $this->ingredientToId($ingredient),
                             'count' => $ingredient->count,
                         ];
@@ -473,6 +696,8 @@ class McCache
                  * @var object{
                  *      type: string,
                  *      input: object{item: string},
+                 *      energy?: int,
+                 *      time?: int,
                  *      result: object{
                  *          count: int,
                  *          basePredicate: object{
@@ -482,22 +707,46 @@ class McCache
                  *      |object{
                  *           count: int,
                  *           item: string,
+                 *      },
+                 *      slag?: object{
+                 *          count: int,
+                 *          basePredicate: object{
+                 *               item: string,
+                 *          }|object{
+                 *              tag: string,
+                 *          }
+                 *      }
+                 *      |object{
+                 *           count: int,
+                 *           item: string,
                  *      }
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                if (isset($recipeJson->result->basePredicate)) {
-                    $output[] = (object)[
-                        'id' => $recipeJson->result->basePredicate->item,
-                        'count' => $recipeJson->result->count,
-                    ];
+                if (property_exists($recipeJson, 'energy')) {
+                    $recipe->time = $recipeJson->energy / 256;
+                } elseif (property_exists($recipeJson, 'time')) {
+                    $recipe->time = $recipeJson->time / 3;
                 } else {
-                    $output[] = (object)[
-                        'id' => $recipeJson->result->item,
-                        'count' => 1,
-                    ];
+                    $recipe->time = 200 / 3;
                 }
-                $input[] = (object)[
+
+                foreach (array_filter([$recipeJson->result, $recipeJson->slag ?? null]) as $output) {
+                    if (isset($output->basePredicate)) {
+                        $recipe->output[] = (object)[
+                            'id' => self::ingredientToId($output->basePredicate),
+                            'count' => $output->count,
+                            'type' => 'item',
+                        ];
+                    } else {
+                        $recipe->output[] = (object)[
+                            'id' => self::ingredientToId($output),
+                            'count' => 1,
+                            'type' => 'item',
+                        ];
+                    }
+                }
+                $recipe->input[] = (object)[
                     'id' => $this->ingredientToId($recipeJson->input),
                     'count' => 1,
                 ];
@@ -512,18 +761,20 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-
+                $recipe->time = 100; // 100 tick for one item, or one stack
                 if (is_array($recipeJson->result)) {
                     foreach ($recipeJson->result as $result) {
-                        $output[] = (object)[
-                            'count' => $result->count ?? 1,
+                        $recipe->output[] = (object)[
                             'id' => $result->id,
+                            'count' => $result->count ?? 1,
+                            'type' => 'item',
                         ];
                     }
                 } else {
-                    $output[] = (object)[
-                        'count' => $recipeJson->result->count ?? 1,
+                    $recipe->output[] = (object)[
                         'id' => $recipeJson->result->id,
+                        'count' => $recipeJson->result->count ?? 1,
+                        'type' => 'item',
                     ];
                 }
 
@@ -534,186 +785,20 @@ class McCache
                     throw $e;
                 }
                 if ($itemId) {
-                    $input[] = (object)[
-                        'count' => 1,
+                    $recipe->input[] = (object)[
                         'id' => $itemId,
+                        'count' => 1,
                     ];
                 }
                 break;
 
+                // TODO timeing and type
             case 'custommachinery:custom_machine':
-                /**
-                 * @var object{
-                 *      machine: string,
-                 *      time: int,
-                 *      requirements: list<
-                 *          object{
-                 *              type: "custommachinery:item",
-                 *              mode: "input"|"output",
-                 *              chance?: float,
-                 *              ingredient: (
-                 *                  object{count: int, item: string}
-                 *                  |object{count: int, tag: string}
-                 *              )
-                 *          }
-                 *          |object{type: "custommachinery:structure"|"custommachinery:energy_per_tick"}
-                 *          |object{
-                 *              type: "custommachinery:chemical",
-                 *              mode: "input"|"output",
-                 *              chemical: string,
-                 *              amount: int,
-                 *          }
-                 *      >
-                 *      |object{
-                 *          type: "custommachinery:item",
-                 *          mode: "input"|"output",
-                 *          chance?: float,
-                 *          ingredient: (
-                 *              object{count: int, item: string}
-                 *              |object{count: int, tag: string}
-                 *          )
-                 *      }
-                 *      |object{type: "custommachinery:structure"|"custommachinery:energy_per_tick"}
-                 *      |object{
-                 *          type: "custommachinery:chemical",
-                 *          mode: "input"|"output",
-                 *          chemical: string,
-                 *          amount: int,
-                 *      }
-                 *  } $recipeJson
-                 */
-                $recipeJson = $rawRecipe->json;
-                // $generatesPower = false;
-                $sideEffect = false;
-                $requirements = is_object($recipeJson->requirements) ? [$recipeJson->requirements] : $recipeJson->requirements;
-                foreach ($requirements as $requirement) {
-                    $multiplier = str_ends_with($requirement->type, '_per_tick') ? $recipeJson->time : 1;
-                    switch ($requirement->type) {
-                        case 'custommachinery:dimension':
-                        case 'custommachinery:heat_per_tick':
-                        case 'custommachinery:position':
-                        case 'custommachinery:structure':
-                        case 'custommachinery:temperature':
-                        case 'custommachinery:weather':
-                            continue 2;
-
-                        case 'custommachinery:command':
-                            $sideEffect = true;
-                            continue 2;
-
-                        case 'custommachinery:energy':
-                        case 'custommachinery:energy_per_tick':
-                            if ($requirement->mode === 'output') {
-                                // $generatesPower = true;
-                                $sideEffect = true;
-                            }
-                            continue 2;
-
-                        case 'custommachinery:chemical':
-                        case 'custommachinery:chemical_per_tick':
-                            switch ($requirement->mode) {
-                                case 'input':
-                                    $input[] = (object)[
-                                        'id' => $requirement->chemical,
-                                        'count' => $requirement->amount * $multiplier,
-                                    ];
-                                    break;
-
-                                case 'output':
-                                    $output[] = (object)[
-                                        'id' => $requirement->chemical,
-                                        'count' => $requirement->amount * $multiplier,
-                                    ];
-                                    break;
-
-                                default:
-                                    throw new \RuntimeException('unknown mode: ' . $requirement->mode);
-                            }
-                            break;
-
-                        case 'custommachinery:fluid':
-                        case 'custommachinery:fluid_per_tick':
-                            switch ($requirement->mode) {
-                                case 'input':
-                                    $input[] = (object)[
-                                        'id' => $requirement->ingredient->fluid,
-                                        'count' => $requirement->ingredient->amount * $multiplier,
-                                    ];
-                                    break;
-
-                                case 'output':
-                                    $output[] = (object)[
-                                        'id' => $requirement->ingredient->fluid,
-                                        'count' => $requirement->ingredient->amount * $multiplier,
-                                    ];
-                                    break;
-
-                                default:
-                                    throw new \RuntimeException('unknown mode: ' . $requirement->mode);
-                            }
-                            break;
-
-                        case 'custommachinery:item':
-                            switch ($requirement->mode) {
-                                case 'input':
-                                    $multiplier = isset($requirement->chance) && $requirement->chance === 0 ? 0 : 1;
-                                    $input[] = (object)[
-                                        'id' => $this->ingredientToId($requirement->ingredient),
-                                        'count' => $requirement->ingredient->count * $multiplier,
-                                    ];
-                                    break;
-
-                                case 'output':
-                                    $output[] = (object)[
-                                        'id' => $this->ingredientToId($requirement->ingredient),
-                                        'count' => $requirement->ingredient->count,
-                                    ];
-                                    break;
-
-                                default:
-                                    throw new \RuntimeException('unknown mode: ' . $requirement->mode);
-                            }
-                            break;
-
-                        case 'custommachinery:entity':
-                            $input[] = (object)[
-                                'id' => $requirement->filter,
-                                'count' => 0,
-                            ];
-                            break;
-
-                        case 'custommachinery:block':
-                            switch ($requirement->action) {
-                                case 'REPLACE_DESTROY':
-                                    /*$input[] = (object)[
-                                        'id' => $requirement->filter->state,
-                                        'count' => 1,
-                                    ];*/
-                                    $output[] = (object)[
-                                        'id' => $requirement->block,
-                                        'count' => 1,
-                                    ];
-                                    break;
-                                default:
-                                    throw new \RuntimeException('unknown action: ' . $requirement->action);
-                            }
-                            break;
-
-                        case 'custommachinery:loot_table':
-                            $output[] = (object)[
-                                'id' => 'loot:' . $requirement->table,
-                                'count' => 1,
-                            ];
-                            break;
-
-                        default:
-                            print_r($rawRecipe);
-                            throw new \RuntimeException('unknown requirement type: ' . $requirement->type);
-                    }
-                }
-                if (!$output && $sideEffect) {
+                $customeMachineRecipeRecipe = $this->parseCustomMachineRecipe($rawRecipe);
+                if (!$customeMachineRecipeRecipe) {
                     return null;
                 }
+                $recipe = $customeMachineRecipeRecipe;
                 break;
 
             case 'casting:solidifier':
@@ -725,17 +810,19 @@ class McCache
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
-                $input[] = (object)[
+                $recipe->time = 100;
+                $recipe->input[] = (object)[
                     'id' => $recipeJson->fluid->id,
                     'count' => $recipeJson->fluid->amount,
                 ];
-                $input[] = (object)[
+                $recipe->input[] = (object)[
                     'id' => self::ingredientToId($recipeJson->mold),
                     'count' => 0,
                 ];
-                $output[] = (object)[
+                $recipe->output[] = (object)[
                     'id' => self::ingredientToId($recipeJson->output),
                     'count' => $recipeJson->output->count,
+                    'type' => 'item',
                 ];
                 break;
 
@@ -1249,20 +1336,14 @@ class McCache
         }
 
         /** @phpstan-ignore booleanNot.alwaysFalse (extra safe-guard) */
-        if (!$output) {
+        if (!$recipe->output) {
             throw new \RuntimeException('Broken recipe: ' . $rawRecipe->id);
         }
 
-        if (count($input) === 1 && count($output) === 1 && $input[0]->id === $output[0]->id && $input[0]->count === $output[0]->count) {
+        if (count($recipe->input) === 1 && count($recipe->output) === 1 && $recipe->input[0]->id === $recipe->output[0]->id && $recipe->input[0]->count === $recipe->output[0]->count) {
             return null;
         }
 
-        $recipe = (object)[
-            'id' => $rawRecipe->id,
-            'type' => $rawRecipe->type,
-            'output' => $output,
-            'input' => $input,
-        ];
         return $recipe;
     }
 
