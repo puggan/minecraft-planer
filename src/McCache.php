@@ -906,7 +906,7 @@ class McCache
                  *          amount: int
                  *      },
                  *      output: ItemStack,
-                 *      per_tick_usage: bool|0|1
+                 *      per_tick_usage: bool|(0|1)
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;

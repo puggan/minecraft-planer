@@ -111,6 +111,13 @@ class McPlan
      */
     private function craftingInputs(string $itemId, int $count, ?string $overrideVariant = null): array
     {
+        return $this->craftingIO($itemId, $count, $overrideVariant)->inputs;
+    }
+    /**
+     * @return object{input: array<string, int>, output: array<string, int>}
+     */
+    private function craftingIO(string $itemId, int $count, ?string $overrideVariant = null): \stdClass
+    {
         static $recipes;
         if (empty($recipes)) {
             $recipes = McCache::recipes($this->dataDir);
@@ -173,7 +180,11 @@ class McPlan
             $inputs[$inputId] += $count;
         }
 
-        return $inputs;
+        $outputs = [];
+        foreach ($craftingRecipe->output as $outputItems) {
+            $outputs[$outputItems->id] = $outputItems->count * $crafts;
+        }
+        return (object)['inputs' => $inputs, 'outputs' => $outputs];
     }
 
     private function verifyCrafting(string $itemId, ?string $variant): void
@@ -224,16 +235,35 @@ class McPlan
                 $done[$nextTodo] = true;
                 continue;
             }
-            if (isset($this->crafting[$nextTodo])) {
-                $inputs = $this->craftingInputs($nextTodo, $missingItem->missing);
-                if ($inputs) {
+            $crafted = max(0, abs($missingItem->missing) - $missingItem->crafted);
+            if ($crafted) {
+                $missingItem->status = 'missing';
+            }
+            if ($crafted && isset($this->crafting[$nextTodo])) {
+                $craftingMaterials = $this->craftingIO($nextTodo, $crafted);
+
+                if ($craftingMaterials->inputs) {
                     $missingItem->status = 'crafted';
-                    $crafted = abs($missingItem->missing);
                     if (isset($this->crafting[$nextTodo]->limit) && $this->crafting[$nextTodo]->limit < $crafted) {
                         $crafted = $this->crafting[$nextTodo]->limit;
                     }
-                    $missingItem->crafted += $crafted;
-                    foreach ($inputs as $inputId => $inputCount) {
+                    foreach ($craftingMaterials->outputs as $outputId => $outputCount) {
+                        if ($outputId === $nextTodo) {
+                            $missingItem->crafted += $outputCount;
+                        } elseif (isset($missingItems[$outputId])) {
+                            $missingItems[$outputId]->missing += $outputCount;
+                        } else {
+                            $missingItems[$outputId] = (object)[
+                                'id' => $outputId,
+                                'needed' => 0,
+                                'missing' => $outputCount + ($itemCounts[$outputId] ?? 0),
+                                'crafted' => 0,
+                                'inventory' => ($itemCounts[$outputId] ?? 0),
+                                'status' => 'crafting-extra',
+                            ];
+                        }
+                    }
+                    foreach ($craftingMaterials->inputs as $inputId => $inputCount) {
                         if (isset($this->tagMap[$inputId])) {
                             $inputId = $this->tagMap[$inputId];
                         }
@@ -250,12 +280,9 @@ class McPlan
                             ];
                             $missingItems[$inputId] = $inputItem;
                         }
-                        $inputItem->missing += $inputCount;
-                        $inputItem->needed -= $inputCount;
-
-                        if (empty($done[$inputId]) && !in_array($inputId, $todo)) {
-                            $todo[] = $inputId;
-                        }
+                        $inputItem->missing -= $inputCount;
+                        $inputItem->needed += $inputCount;
+                        $todo[] = $inputId;
                     }
                 }
             }
@@ -289,7 +316,7 @@ class McPlan
                     'items' => $this->items,
                     'tagMap' => $this->tagMap,
                 ],
-                JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT
+                JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
             ) . PHP_EOL
         );
     }
@@ -314,6 +341,87 @@ class McPlan
             };
             $missing = $missingItem->missing < 0 ? -$missingItem->missing : 0;
             echo "  {$missing} of {$missingItem->needed} {$missingItem->id} {$statusColor}[{$missingItem->status}]{$reset}", PHP_EOL;
+        }
+    }
+
+    public function tree(): void
+    {
+        /** @var array<string, \stdClass&object{id: string, status: ?string, partOf: list<string>, missingItem: MissingItemRow}> $treeItems */
+        $treeItems = [];
+        $todo = [];
+        $missingItemsMap = $this->itemStatus(true);
+        foreach ($this->goals as $goalItem) {
+            $missingItem = $missingItemsMap[$goalItem->id];
+            $treeItems[$missingItem->id] = (object)[
+                'id' => $missingItem->id,
+                'missingItem' => $missingItem,
+                'status' => null,
+                'partOf' => ['goal'],
+            ];
+            $todo[] = $missingItem->id;
+        }
+        while ($todo) {
+            $nextItemId = array_pop($todo);
+            $missingItem = $missingItemsMap[$nextItemId];
+            if (!$missingItem->crafted) {
+                $treeItems[$nextItemId]->status = $missingItem->missing < 0 ? 'missing' : 'done';
+                continue;
+            }
+            $haveAllMats = true;
+            $inputs = $this->craftingInputs($nextItemId, $missingItem->crafted);
+            foreach (array_keys($inputs) as $inputId) {
+                $inputItem = $missingItemsMap[$inputId];
+                if ($inputItem->missing < 0) {
+                    $haveAllMats = false;
+                }
+                if (!isset($treeItems[$inputId])) {
+                    $treeItems[$inputId] = (object)[
+                        'id' => $inputId,
+                        'missingItem' => $inputItem,
+                        'status' => null,
+                        'partOf' => [$nextItemId],
+                    ];
+                    $todo[] = $inputId;
+                    continue;
+                }
+                $treeItems[$inputId]->partOf[] = $nextItemId;
+            }
+            $treeItems[$nextItemId]->status = $haveAllMats ? 'craftable' : 'pending';
+        }
+
+        echo '# Plan: ', $this->selectedPlan, PHP_EOL;
+        foreach ($this->goals as $goalItem) {
+            $this->printTree($goalItem->id, 0, $treeItems);
+        }
+    }
+
+    /**
+     * @param array<string, \stdClass&object{id: string, status: ?string, partOf: list<string>, missingItem: MissingItemRow}> $treeItems
+     */
+    public function printTree(string $itemId, int $depth, array $treeItems): void
+    {
+        $red = "\033[31m";
+        $green = "\033[92m";
+        $blue = "\033[94m";
+        $yellow = "\033[93m";
+        $reset = "\033[0m";
+
+        $statusColor = match ($treeItems[$itemId]->status) {
+            'done' => $green,
+            'missing' => $red,
+            'craftable' => $blue,
+            'pending' => $yellow,
+            default => $reset,
+        };
+
+        $missingItem = $treeItems[$itemId]->missingItem;
+        $missing = $missingItem->missing < 0 ? -$missingItem->missing : 0;
+        echo str_repeat('  ', $depth), " * {$missing} of {$missingItem->needed} {$itemId} {$statusColor}[{$treeItems[$itemId]->status}]{$reset}", PHP_EOL;
+        foreach ($treeItems as $treeItem) {
+            if (!in_array($itemId, $treeItem->partOf)) {
+                continue;
+            }
+            $this->printTree($treeItem->id, $depth + 1, $treeItems);
         }
     }
 

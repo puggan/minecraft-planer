@@ -23,6 +23,10 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->status();
             break;
 
+        case 'tree':
+            $plan->tree();
+            break;
+
         case 'clear':
             $plan->clear($parameters[0] ?? null);
             $plan->status();
@@ -81,7 +85,7 @@ require __DIR__ . '/vendor/autoload.php';
 
         case 'tag':
             if (!isset($parameters[0])) {
-                throw new \RuntimeException('Missing parameter tag-id');
+                throw new \RuntimeException('Missing parameter tag-id or "auto"');
             }
             if (isset($parameters[1])) {
                 $plan->setTag($parameters[0], $parameters[1]);
@@ -93,6 +97,7 @@ require __DIR__ . '/vendor/autoload.php';
                 break;
             }
             $plan->listTag($parameters[0]);
+            $plan->listCraft($parameters[0]);
             break;
         default:
             throw new \RuntimeException('Unknown action: ' . $action);
