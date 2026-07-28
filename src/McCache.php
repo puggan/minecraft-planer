@@ -12,6 +12,15 @@ namespace Puggan\MinecraftPlaner;
  *          |object{tag: string}
  *      >
  *  )
+ * @phpstan-type IngredientCount (
+ *      object{item: string, count: int}
+ *      |object{tag: string, count: int}
+ *      |object{type: string, count: int}
+ *      |list<
+ *          object{item: string, count: int}
+ *          |object{tag: string, count: int}
+ *      >
+ *  )
  * @phpstan-type RawRecipe object{
  *      id: string,
  *      type: string,
@@ -826,9 +835,101 @@ class McCache
                 ];
                 break;
 
+            case 'ae2:inscriber':
+                /**
+                 * @var object{
+                 *       ingredients: object{
+                 *           top?: Ingredient,
+                 *           middle: Ingredient,
+                 *           bottom?: Ingredient
+                 *       },
+                 *       result: ItemStack,
+                 *       mode: "press"
+                 *  }
+                 *  |object{
+                 *       ingredients: object{
+                 *           top?: Ingredient,
+                 *           middle: Ingredient,
+                 *       },
+                 *       result: ItemStack,
+                 *       mode: "inscribe"
+                 *  } $recipeJson
+                 */
+                $recipeJson = $rawRecipe->json;
+                $recipe->time = 100;
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->result->id,
+                    'count' => $recipeJson->result->count,
+                    'type' => 'item',
+                ];
+                $recipe->input[] = (object)[
+                    'id' => self::ingredientToId($recipeJson->ingredients->middle),
+                    'count' => 1,
+                ];
+                switch ($recipeJson->mode) {
+                    case 'press':
+                        if (isset($recipeJson->ingredients->top)) {
+                            $recipe->input[] = (object)[
+                                'id' => self::ingredientToId($recipeJson->ingredients->top),
+                                'count' => 1,
+                            ];
+                        }
+                        if (isset($recipeJson->ingredients->bottom)) {
+                            $recipe->input[] = (object)[
+                                'id' => self::ingredientToId($recipeJson->ingredients->bottom),
+                                'count' => 1,
+                            ];
+                        }
+                        break;
+
+                    case 'inscribe':
+                        if (isset($recipeJson->ingredients->top)) {
+                            $recipe->input[] = (object)[
+                                'id' => self::ingredientToId($recipeJson->ingredients->top),
+                                'count' => 0,
+                            ];
+                        }
+                        break;
+
+                    default:
+                        throw new \RuntimeException('Unknown mode: ' . $recipeJson->mode);
+                }
+                break;
+
+            case 'mekanism:compressing':
+            case 'mekanism:purifying':
+                /**
+                 * @var object{
+                 *      item_input: IngredientCount,
+                 *      chemical_input: object{
+                 *          chemical: string,
+                 *          amount: int
+                 *      },
+                 *      output: ItemStack,
+                 *      per_tick_usage: bool|0|1
+                 *  } $recipeJson
+                 */
+                $recipeJson = $rawRecipe->json;
+                $recipe->time = 100;
+                $recipe->input[] = (object)[
+                    'id' => self::ingredientToId($recipeJson->item_input),
+                    'count' => $recipeJson->item_input->count,
+                ];
+                $recipe->input[] = (object)[
+                    'id' => $recipeJson->chemical_input->chemical,
+                    'count' => $recipeJson->chemical_input->amount * ($recipeJson->per_tick_usage ? $recipe->time : 1),
+                ];
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->output->id,
+                    'count' => $recipeJson->output->count,
+                    'type' => 'item',
+                ];
+                break;
+
             case 'TODO':
                 // TODO
                 print_r($rawRecipe);
+                // echo json_encode($rawRecipe, 64*7), PHP_EOL, PHP_EOL;
                 break;
 
             /*
