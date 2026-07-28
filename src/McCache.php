@@ -897,6 +897,8 @@ class McCache
                 break;
 
             case 'mekanism:compressing':
+            case 'mekanism:injecting':
+            case 'mekanism:metallurgic_infusing':
             case 'mekanism:purifying':
                 /**
                  * @var object{
@@ -916,7 +918,7 @@ class McCache
                     'count' => $recipeJson->item_input->count,
                 ];
                 $recipe->input[] = (object)[
-                    'id' => $recipeJson->chemical_input->chemical,
+                    'id' => $recipeJson->chemical_input->chemical ?? '#' . $recipeJson->chemical_input->tag,
                     'count' => $recipeJson->chemical_input->amount * ($recipeJson->per_tick_usage ? $recipe->time : 1),
                 ];
                 $recipe->output[] = (object)[
@@ -1471,6 +1473,7 @@ class McCache
                 $ok++;
                 foreach ($recipe->output as $output) {
                     $recipes[$output->id][] = $recipe;
+                    $this->itemMapRegister($output->id);
                 }
             }
         }
