@@ -56,7 +56,7 @@ class McPlan
         $rawPlan = self::rawPlan($this->projectDir, $this->selectedPlan);
         $this->goals = $rawPlan->goals ?? [];
         $this->crafting = (array)($rawPlan->crafting ?? []);
-        $this->inventories = $rawPlan->inventories ?? [];
+        $this->inventories = $rawPlan->inventories ?? ['player_inventory'];
         $this->items = $rawPlan->items ?? [];
         $this->tagMap = (array)($rawPlan->tagMap ?? []);
         if ($this->inventories) {
@@ -669,6 +669,7 @@ class McPlan
 
         return $rawTags[$tagId] ?? [];
     }
+
     public function listTag(string $tagId): void
     {
         $selected = $this->tagMap[$tagId] ?? null;
