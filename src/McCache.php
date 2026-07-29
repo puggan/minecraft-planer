@@ -894,22 +894,33 @@ class McCache
                 return $this->parseCustomMachineRecipe($rawRecipe);
 
             case 'casting:solidifier':
+                $castingMolds = McPlan::expandTag($this->dataPath, '#casting:molds');
                 /**
                  * @var object{
-                 *      mold: Ingredient,
-                 *      output: Ingredient,
-                 *      fluid: ItemStack
+                 *      mold: IngredientCount,
+                 *      output: IngredientCount,
+                 *      fluid: object{
+                 *          id: string,
+                 *          amount: int
+                 *      }
                  *  } $recipeJson
                  */
                 $recipeJson = $rawRecipe->json;
                 $recipe->time = 100;
+                $moldId = self::ingredientToId($recipeJson->mold);
+                if (str_starts_with($moldId, '#')) {
+                    $firstMoldId = McPlan::expandTag($this->dataPath, $moldId)[0] ?? $moldId;
+                    $catalyst = in_array($firstMoldId, $castingMolds);
+                } else {
+                    $catalyst = in_array($moldId, $castingMolds);
+                }
                 $recipe->input[] = (object)[
                     'id' => $recipeJson->fluid->id,
                     'count' => $recipeJson->fluid->amount,
                 ];
                 $recipe->input[] = (object)[
-                    'id' => self::ingredientToId($recipeJson->mold),
-                    'count' => 0,
+                    'id' => $moldId,
+                    'count' => $catalyst ? 0 : 1,
                 ];
                 $recipe->output[] = (object)[
                     'id' => self::ingredientToId($recipeJson->output),

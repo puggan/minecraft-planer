@@ -641,9 +641,12 @@ class McPlan
         }
     }
 
-    private static function expandTag(string $dataDir, string $tagId)
+    /**
+     * @return string[]
+     */
+    public static function expandTag(string $dataDir, string $tagId): array
     {
-        /** @var array<string, list<string> $rawTags */
+        /** @var array<string, list<string>> $rawTags */
         static $rawTags;
         if (str_contains($tagId, '|')) {
             $itemMap = [];
