@@ -28,7 +28,7 @@ namespace Puggan\MinecraftPlaner;
  *  }
  *
  * @phpstan-type ItemStack object{count: int, id: string, type?: string}
- * @phpstan-type TypedItemStack object{count: int, id: string, type: "item"|"fluid"|"chemical"}
+ * @phpstan-type TypedItemStack object{count: int, id: string, type: "item"|"fluid"|"chemical"|"structure"}
  *
  * @phpstan-type Recipe object{
  *      id: string,
@@ -67,9 +67,59 @@ class McCache
         }
     }
 
+    /**
+     * @return list<Recipe>
+     */
+    private static function structures(string $dataDir): array
+    {
+        /**
+         * @var list<object{
+         *     id: string,
+         *     displayName: string,
+         *     materials: object<string, int>
+         * }> $rawMultiBlocks
+         */
+        $rawMultiBlocks = json_decode(
+            file_get_contents($dataDir . '/ie_multiblocks.json') ?: throw new \RuntimeException('empty multiblocks'),
+            flags: JSON_THROW_ON_ERROR
+        );
+        $structures = [];
+        foreach ($rawMultiBlocks as $rawMultiBlock) {
+            /** @var Recipe&\stdClass $structure */
+            $structure = (object)[
+                'id' => (string)$rawMultiBlock->id,
+                'type' => 'immersiveengineering:multiblocks',
+                'time' => null,
+                'output' => [
+                    (object)[
+                        'id' => (string)$rawMultiBlock->id,
+                        'count' => 1,
+                        'type' => 'structure',
+                    ],
+                ],
+                'input' => [],
+            ];
+            foreach ($rawMultiBlock->materials as $materialId => $materialCount) {
+                $structure->input[] = (object)[
+                    'id' => (string)$materialId,
+                    'count' => (int)$materialCount,
+                ];
+            }
+
+            $structures[] = $structure;
+        }
+        return $structures;
+    }
+
     public function copyJson(): void
     {
-        $rootFiles = ['all_recipes_dump.json', 'item_remainders.json', 'item_tags.json', 'player_inventory.json'];
+        $rootFiles = [
+            'all_recipes_dump.json',
+            'item_remainders.json',
+            'item_tags.json',
+            'player_inventory.json',
+            'ie_multiblocks.json',
+        ];
         foreach ($rootFiles as $rootFile) {
             if (is_file($this->mcPath . '/kubejs/exported/' . $rootFile)) {
                 copy($this->mcPath . '/kubejs/exported/' . $rootFile, $this->dataPath . '/' . $rootFile);
@@ -282,9 +332,9 @@ class McCache
 
     /**
      * @param RawRecipe $rawRecipe
-     * @return ?(\stdClass&Recipe)
+     * @return ?list<\stdClass&Recipe>
      */
-    private function parseCustomMachineRecipe(object $rawRecipe): ?\stdClass
+    private function parseCustomMachineRecipe(object $rawRecipe): ?array
     {
         /**
          * @var object{
@@ -336,6 +386,7 @@ class McCache
             'output' => [],
             'input' => [],
         ];
+        $recipes = [$recipe];
 
         // $generatesPower = false;
         $sideEffect = false;
@@ -346,10 +397,9 @@ class McCache
                 case 'custommachinery:dimension':
                 case 'custommachinery:heat_per_tick':
                 case 'custommachinery:position':
-                case 'custommachinery:structure':
                 case 'custommachinery:temperature':
                 case 'custommachinery:weather':
-                    continue 2;
+                    break;
 
                 case 'custommachinery:command':
                     $sideEffect = true;
@@ -465,21 +515,59 @@ class McCache
                     ];
                     break;
 
+                case 'custommachinery:structure':
+                    $blocks = [];
+                    foreach ($requirement->keys as $patternId => $key) {
+                        $blocks[$patternId] = (object)[
+                            'id' => $key->state ?? '#' . $key->tag,
+                            'count' => 0,
+                        ];
+                    }
+                    foreach ($requirement->pattern as $patternPlane) {
+                        foreach ($patternPlane as $patternRow) {
+                            foreach (str_split($patternRow) as $patternId) {
+                                if (isset($blocks[$patternId])) {
+                                    $blocks[$patternId]->count++;
+                                }
+                            }
+                        }
+                    }
+                    /** @var Recipe&\stdClass $structure */
+                    $structure = (object)[
+                        'id' => "{$requirement->type}:{$recipeJson->machine}",
+                        'type' => $requirement->type,
+                        'time' => null,
+                        'output' => [
+                            (object)[
+                                'id' => "{$requirement->type}:{$recipeJson->machine}",
+                                'count' => 1,
+                                'type' => 'structure',
+                            ],
+                        ],
+                        'input' => array_values($blocks),
+                    ];
+                    $recipes[] = $structure;
+                    break;
+
                 default:
                     print_r($rawRecipe);
                     throw new \RuntimeException('unknown requirement type: ' . $requirement->type);
             }
         }
         if (!$recipe->output && $sideEffect) {
+            if (isset($recipes[1])) {
+                return array_slice($recipes, 1);
+            }
             return null;
         }
-        return $recipe;
+        return $recipes;
     }
+
     /**
      * @param RawRecipe $rawRecipe
-     * @return ?(\stdClass&Recipe)
+     * @return ?list<\stdClass&Recipe>
      */
-    private function parseRecipe(object $rawRecipe): ?\stdClass
+    private function parseRecipe(object $rawRecipe): ?array
     {
         /** @var Recipe&\stdClass $recipe */
         $recipe = (object)[
@@ -801,14 +889,9 @@ class McCache
                 }
                 break;
 
-                // TODO timeing and type
+            // TODO timeing and type
             case 'custommachinery:custom_machine':
-                $customeMachineRecipeRecipe = $this->parseCustomMachineRecipe($rawRecipe);
-                if (!$customeMachineRecipeRecipe) {
-                    return null;
-                }
-                $recipe = $customeMachineRecipeRecipe;
-                break;
+                return $this->parseCustomMachineRecipe($rawRecipe);
 
             case 'casting:solidifier':
                 /**
@@ -1447,7 +1530,7 @@ class McCache
             return null;
         }
 
-        return $recipe;
+        return [$recipe];
     }
 
     public function run(): void
@@ -1462,19 +1545,25 @@ class McCache
         foreach (self::rawRecipes($this->dataPath) as $rawRecipe) {
             try {
                 $tried++;
-                $recipe = $this->parseRecipe($rawRecipe);
+                $parsedRecipes = $this->parseRecipe($rawRecipe);
             } catch (\Throwable $e) {
                 $failed++;
                 print_r($rawRecipe);
-                $recipe = null;
+                $parsedRecipes = null;
                 echo $e, PHP_EOL;
             }
-            if ($recipe) {
+            foreach ($parsedRecipes ?? [] as $recipe) {
                 $ok++;
                 foreach ($recipe->output as $output) {
                     $recipes[$output->id][] = $recipe;
                     $this->itemMapRegister($output->id);
                 }
+            }
+        }
+        foreach (self::structures($this->dataPath) as $structure) {
+            foreach ($structure->output as $output) {
+                $recipes[$output->id][] = $structure;
+                $this->itemMapRegister($output->id);
             }
         }
         $procent = floor(100 * $ok / $tried);

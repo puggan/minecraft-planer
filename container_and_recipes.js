@@ -232,6 +232,115 @@ ServerEvents.commandRegistry(
                         } catch (e) {
                             console.error('Failed to export tags: ' + e);
                         }
+
+                        // Export Immersive Engineering Multiblock Structures with Block Counts
+                        let MultiblockHandler = Java.loadClass('blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler');
+                        let ieMultiblocks = MultiblockHandler.getMultiblocks();
+                        let level = ctx.getSource().getLevel();
+
+                        let dumpedStructures = [];
+
+                        for (let i = 0; i < ieMultiblocks.size(); i++) {
+                            let multiblock = ieMultiblocks.get(i);
+                            let name = multiblock.getUniqueName ? multiblock.getUniqueName().toString() : multiblock.getClass().getSimpleName();
+                            let displayName = multiblock.getDisplayName ? multiblock.getDisplayName().getString() : name;
+                            let materialsMap = {};
+
+                            // 1. Try getMaterials(level) first if present
+                            let rawMaterials = multiblock.getMaterials ? multiblock.getMaterials(level) : null;
+
+                            if (rawMaterials && !rawMaterials.isEmpty()) {
+                                for (let j = 0; j < rawMaterials.size(); j++) {
+                                    let stack = rawMaterials.get(j);
+
+                                    if (stack && !stack.isEmpty()) {
+                                        let itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                                        let count = stack.getCount();
+                                        materialsMap[itemId] = (materialsMap[itemId] || 0) + count;
+                                    }
+                                }
+                            }
+
+                            // 2. Fallback: Parse structure directly if getMaterials returned empty
+                            if (Object.keys(materialsMap).length === 0) {
+                                let rawStructure = multiblock.getStructure ? multiblock.getStructure(level) : null;
+
+                                if (!rawStructure) {
+                                    throw new Error(
+                                        `[IE Export] multiblock.getStructure(level) returned NULL for ${name}!`
+                                    );
+                                }
+
+                                let structArray = rawStructure.toArray();
+
+                                if (structArray.length === 0) {
+                                    throw new Error(
+                                        `[IE Export] Structure list for ${name} is EMPTY! Type: ${rawStructure.getClass().getName()}`
+                                    );
+                                }
+
+                                for (let k = 0; k < structArray.length; k++) {
+                                    let blockInfo = structArray[k];
+
+                                    if (!blockInfo) continue;
+
+                                    // Safely execute state accessor bound to blockInfo instance
+                                    let blockState = null;
+                                    if (typeof blockInfo.state === 'function') {
+                                        blockState = blockInfo.state();
+                                    } else if (typeof blockInfo.getState === 'function') {
+                                        blockState = blockInfo.getState();
+                                    } else {
+                                        blockState = blockInfo.state;
+                                    }
+
+                                    if (blockState) {
+                                        let block = null;
+
+                                        if (typeof blockState.getBlock === 'function') {
+                                            block = blockState.getBlock();
+                                        } else if (typeof blockState.block === 'function') {
+                                            block = blockState.block();
+                                        } else {
+                                            block = blockState.block;
+                                        }
+
+                                        if (block) {
+                                            let blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+
+                                            if (blockId !== 'minecraft:air') {
+                                                materialsMap[blockId] = (materialsMap[blockId] || 0) + 1;
+                                            }
+                                        } else {
+                                            throw new Error(
+                                                `[IE Export] Unable to extract Block from blockState for ${name}!`
+                                            );
+                                        }
+                                    } else {
+                                        throw new Error(
+                                            `[IE Export] blockState is null on blockInfo for ${name}!`
+                                        );
+                                    }
+                                }
+                            }
+
+                            dumpedStructures.push(
+                                {
+                                    id: name,
+                                    displayName: displayName,
+                                    materials: materialsMap
+                                }
+                            );
+                        }
+
+                        JsonIO.write(
+                            'kubejs/exported/ie_multiblocks.json',
+                            dumpedStructures
+                        );
+
+                        console.log(`[Exporter] Successfully exported ${dumpedStructures.length} IE multiblock structures!`);
+
+                        return 1;
                     }
                 )
         )
