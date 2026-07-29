@@ -728,4 +728,48 @@ class McPlan
         }
         print_r($this->tagMap);
     }
+
+    public function favoritesSave(): void
+    {
+        $favorites = new McPlan($this->projectDir, '../favorites.json');
+        $favorites->tagMap += $this->tagMap;
+        $favorites->crafting += $this->crafting;
+        $favorites->save();
+    }
+
+    public function autoApplyFavorites(?McPlan $copyFrom = null): void
+    {
+        if (!$copyFrom) {
+            $copyFrom = new McPlan($this->projectDir, '../favorites.json');
+        }
+
+        $totalUpdated = 0;
+        do {
+            $updates = 0;
+            $missing = 0;
+            foreach ($this->itemStatus(true) as $itemRow) {
+                if ($itemRow->status !== 'missing') {
+                    continue;
+                }
+                if (isset($copyFrom->crafting[$itemRow->id])) {
+                    $this->crafting[$itemRow->id] = $copyFrom->crafting[$itemRow->id];
+                    $updates++;
+                    echo 'Crafting added ', $itemRow->id, PHP_EOL;
+                    continue;
+                }
+                if (isset($copyFrom->tagMap[$itemRow->id])) {
+                    $this->tagMap[$itemRow->id] = $copyFrom->tagMap[$itemRow->id];
+                    $updates++;
+                    echo 'Tag added ', $itemRow->id, PHP_EOL;
+                    continue;
+                }
+                $missing++;
+            }
+            $totalUpdated += $updates;
+        } while ($updates > 0);
+        echo 'Updated ', $totalUpdated, ' of ', $totalUpdated + $missing, PHP_EOL;
+        if ($totalUpdated > 0) {
+            $this->save();
+        }
+    }
 }

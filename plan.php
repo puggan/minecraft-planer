@@ -23,6 +23,7 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->status();
             break;
 
+        case 't':
         case 'tree':
             $plan->tree();
             break;
@@ -32,6 +33,7 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->status();
             break;
 
+        case 'g':
         case 'goal':
             if (count($parameters) % 2) {
                 throw new \RuntimeException('Invalid parameter count');
@@ -59,6 +61,7 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->status();
             break;
 
+        case 'c':
         case 'craft':
             if (!isset($parameters[0])) {
                 throw new \RuntimeException('Missing parameter item-id for craft');
@@ -99,6 +102,26 @@ require __DIR__ . '/vendor/autoload.php';
             $plan->listTag($parameters[0]);
             $plan->listCraft($parameters[0]);
             break;
+
+        case 'f':
+        case 'favo':
+        case 'favorites':
+            if (!isset($parameters[0]) || $parameters[0] === 'auto') {
+                $plan->autoApplyFavorites();
+                break;
+            }
+            if ($parameters[0] === 'save') {
+                $plan->favoritesSave();
+                break;
+            }
+
+            $favoritesPlan = new McPlan(__DIR__, $parameters[0]);
+            if (!$favoritesPlan->goals && !$favoritesPlan->tagMap && !$favoritesPlan->crafting) {
+                throw new \RuntimeException('Unknown plan');
+            }
+            $plan->autoApplyFavorites($favoritesPlan);
+            break;
+
         default:
             throw new \RuntimeException('Unknown action: ' . $action);
     }
