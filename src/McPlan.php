@@ -364,7 +364,13 @@ class McPlan
             $nextItemId = array_pop($todo);
             $missingItem = $missingItemsMap[$nextItemId];
             if (!$missingItem->crafted) {
-                $treeItems[$nextItemId]->status = $missingItem->missing < 0 ? 'missing' : 'done';
+                if ($missingItem->missing < 0) {
+                    $treeItems[$nextItemId]->status = 'missing';
+                } elseif ($missingItem->needed <= 0) {
+                    $treeItems[$nextItemId]->status = 'catalyst';
+                } else {
+                    $treeItems[$nextItemId]->status = 'done';
+                }
                 continue;
             }
             $haveAllMats = true;
@@ -407,7 +413,7 @@ class McPlan
         $reset = "\033[0m";
 
         $statusColor = match ($treeItems[$itemId]->status) {
-            'done' => $green,
+            'done', 'catalyst' => $green,
             'missing' => $red,
             'craftable' => $blue,
             'pending' => $yellow,
@@ -731,7 +737,7 @@ class McPlan
 
     public function favoritesSave(): void
     {
-        $favorites = new McPlan($this->projectDir, '../favorites.json');
+        $favorites = new McPlan($this->projectDir, '../favorites');
         $favorites->tagMap += $this->tagMap;
         $favorites->crafting += $this->crafting;
         $favorites->save();
@@ -740,7 +746,7 @@ class McPlan
     public function autoApplyFavorites(?McPlan $copyFrom = null): void
     {
         if (!$copyFrom) {
-            $copyFrom = new McPlan($this->projectDir, '../favorites.json');
+            $copyFrom = new McPlan($this->projectDir, '../favorites');
         }
 
         $totalUpdated = 0;
@@ -771,5 +777,14 @@ class McPlan
         if ($totalUpdated > 0) {
             $this->save();
         }
+    }
+
+    public function addItem(string $item, int $count): void
+    {
+        $this->items[] = (object)[
+            'id' => $item,
+            'count' => $count,
+        ];
+        $this->save();
     }
 }

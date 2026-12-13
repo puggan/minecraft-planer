@@ -1,4 +1,4 @@
-<?php
+<?php /** @noinspection PhpDuplicateSwitchCaseBodyInspection */
 
 namespace Puggan\MinecraftPlaner;
 
@@ -587,6 +587,7 @@ class McCache
             case 'extendedcrafting:shaped_flux_crafter':
             case 'extendedcrafting:shaped_table':
             case 'kubejs:shaped':
+            case 'immersiveengineering:turn_and_copy':
             case 'minecraft:crafting_shaped':
                 /**
                  * @var object{
@@ -1022,6 +1023,163 @@ class McCache
                 ];
                 break;
 
+            case 'immersiveengineering:bottling_machine':
+                /**
+                 * @var object{
+                 *      results: list<object{id: string}|object{item: string}>,
+                 *      fluid: object{tag: string, amount: int},
+                 *      input: object{item: string}
+                 *  }
+                 *  |object{
+                 *      results: list<object{id: string}|object{item: string}>,
+                 *      fluid: object{tag: string, amount: int},
+                 *      inputs: list<
+                 *          object{item: string}
+                 *          |object{basePredicate: object{tag: string}, count: int}
+                 *      >
+                 *  } $recipeJson
+                 */
+                $recipeJson = $rawRecipe->json;
+                //$recipe->time = 100;
+                $recipe->input[] = (object)[
+                    'id' => '#' . $recipeJson->fluid->tag,
+                    'count' => $recipeJson->fluid->amount,
+                ];
+                $inputs = $recipeJson->inputs ?? [$recipeJson->input];
+                foreach ($inputs as $input) {
+                    $recipe->input[] = (object)[
+                        'id' => $this->ingredientToId(isset($input->basePredicate) ? $input->basePredicate : $input),
+                        'count' => $input->count ?? 1,
+                    ];
+                }
+                foreach ($recipeJson->results ?? [] as $output) {
+                    $recipe->output[] = (object)[
+                        'id' => $output->id ?? $output->item,
+                        'count' => 1,
+                        'type' => 'item',
+                    ];
+                }
+                break;
+
+            case 'immersiveengineering:squeezer':
+                $recipeJson = $rawRecipe->json;
+                // $recipe->time = 100;
+
+                if (property_exists($recipeJson, 'fluid')) {
+                    $recipe->output[] = (object)[
+                        'id' => $recipeJson->fluid->id,
+                        'count' => $recipeJson->fluid->amount,
+                        'type' => 'fluid',
+                    ];
+                } elseif (isset($recipeJson->result->tag)) {
+                    $tagItems = McPlan::expandTag($this->dataPath, '#' . $recipeJson->result->tag);
+                    $recipe->output[] = (object)[
+                        'id' => $tagItems[0],
+                        'count' => 1,
+                        'type' => 'item',
+                    ];
+                } else {
+                    $recipe->output[] = (object)[
+                        'id' => self::ingredientToId($recipeJson->result),
+                        'count' => 1,
+                        'type' => 'item',
+                    ];
+                }
+                $recipe->input[] = (object)[
+                    'id' => $this->ingredientToId(isset($recipeJson->input->basePredicate) ? $recipeJson->input->basePredicate : $recipeJson->input),
+                    'count' => $recipeJson->input->count ?? 1,
+                ];
+                break;
+
+            case 'mekanism:crystallizing':
+                $recipeJson = $rawRecipe->json;
+                // $recipe->time = 100;
+                $recipe->input[] = (object)[
+                    'id' => $recipeJson->input->chemical,
+                    'count' => $recipeJson->input->amount,
+                ];
+                $recipe->output[] = (object)[
+                    'id' => $recipeJson->output->id,
+                    'count' => $recipeJson->output->count,
+                    'type' => 'item',
+                ];
+                break;
+/*
+                {
+                        "id": "techopolis:sulfuric",
+                        "type": "mekanism:crystallizing",
+                        "json": {
+                                "input": {
+                                        "chemical": "mekanism:sulfuric_acid",
+                                        "amount": 100
+                                },
+                                "output": {
+                                        "id": "alltheores:sulfur",
+                                        "count": 1
+                                }
+                        },
+                        "errors": []
+                },
+
+ *                 {
+                        "id": "mekanism:chemical_infusing/sulfuric_acid",
+                        "type": "mekanism:chemical_infusing",
+                        "json": {
+                                "left_input": {
+                                        "chemical": "mekanism:sulfur_trioxide",
+                                        "amount": 1
+                                },
+                                "right_input": {
+                                        "chemical": "mekanism:water_vapor",
+                                        "amount": 1
+                                },
+                                "output": {
+                                        "id": "mekanism:sulfuric_acid",
+                                        "amount": 1
+                                }
+                        },
+                        "errors": []
+                },
+                {
+                        "id": "techopolis:sulfuric_acid",
+                        "type": "mekanism:evaporating",
+                        "json": {
+                                "input": {
+                                        "fluid": "mekanism:lithium",
+                                        "amount": 4
+                                },
+                                "output": {
+                                        "id": "mekanism:sulfuric_acid",
+                                        "amount": 1
+                                }
+                        },
+                        "errors": []
+                },
+                {
+                        "id": "mekanism:rotary/sulfuric_acid",
+                        "type": "mekanism:rotary",
+                        "json": {
+                                "fluid_input": {
+                                        "tag": "c:sulfuric_acid",
+                                        "amount": 1
+                                },
+                                "chemical_input": {
+                                        "chemical": "mekanism:sulfuric_acid",
+                                        "amount": 1
+                                },
+                                "chemical_output": {
+                                        "id": "mekanism:sulfuric_acid",
+                                        "amount": 1
+                                },
+                                "fluid_output": {
+                                        "id": "mekanism:sulfuric_acid",
+                                        "amount": 1
+                                }
+                        },
+                        "errors": []
+                },
+
+ * */
             case 'TODO':
                 // TODO
                 print_r($rawRecipe);
@@ -1075,9 +1233,6 @@ class McCache
                 // TODO
                 break;
             case 'ae2:facade':
-                // TODO
-                break;
-            case 'ae2:inscriber':
                 // TODO
                 break;
             case 'ae2:matter_cannon':
@@ -1296,9 +1451,6 @@ class McCache
             case 'immersiveengineering:thermoelectric_source':
                 // TODO
                 break;
-            case 'immersiveengineering:turn_and_copy':
-                // TODO
-                break;
             case 'immersiveengineering:windmill_biome':
                 // TODO
                 break;
@@ -1335,9 +1487,6 @@ class McCache
             case 'mekanism:combining':
                 // TODO
                 break;
-            case 'mekanism:compressing':
-                // TODO
-                break;
             case 'mekanism:crystallizing':
                 // TODO
                 break;
@@ -1350,13 +1499,7 @@ class McCache
             case 'mekanism:enriching':
                 // TODO
                 break;
-            case 'mekanism:injecting':
-                // TODO
-                break;
             case 'mekanism:mek_data':
-                // TODO
-                break;
-            case 'mekanism:metallurgic_infusing':
                 // TODO
                 break;
             case 'mekanism:nucleosynthesizing':
@@ -1372,9 +1515,6 @@ class McCache
                 // TODO
                 break;
             case 'mekanism:pigment_mixing':
-                // TODO
-                break;
-            case 'mekanism:purifying':
                 // TODO
                 break;
             case 'mekanism:reaction':
@@ -1524,7 +1664,7 @@ class McCache
             case 'strainers:strainer':
                 // TODO
                 break;
-            */
+            // */
             default:
                 if ($this->silent) {
                     return null;

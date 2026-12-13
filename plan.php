@@ -4,6 +4,7 @@
  * @param list<string> $parameters
  */
 
+use Puggan\MinecraftPlaner\McCache;
 use Puggan\MinecraftPlaner\McPlan;
 
 require __DIR__ . '/vendor/autoload.php';
@@ -17,6 +18,11 @@ require __DIR__ . '/vendor/autoload.php';
                 throw new \RuntimeException('Missing parameter plan-name for checkout');
             }
             $plan->checkout($parameters[0])->status();
+            break;
+
+        case 'copy':
+        case 'sync':
+            (new McCache(true, __DIR__))->copyJson();
             break;
 
         case 'status':
@@ -120,6 +126,24 @@ require __DIR__ . '/vendor/autoload.php';
                 throw new \RuntimeException('Unknown plan');
             }
             $plan->autoApplyFavorites($favoritesPlan);
+            break;
+
+        case 'items':
+            if (!isset($parameters[0])) {
+                print_r($plan->items);
+                break;
+            }
+            if (!preg_match('#^(?<sign>[+-]?)(?<count>\d+)$#', trim($parameters[0]), $matches)) {
+                $count = 1e9;
+                $item = $parameters[0];
+            } elseif (isset($parameters[1])) {
+                $count = (int)$parameters[0];
+                $item = $parameters[1];
+            } else {
+                print_r($plan->items);
+                break;
+            }
+            $plan->addItem($item, $count);
             break;
 
         default:

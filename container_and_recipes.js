@@ -324,6 +324,12 @@ ServerEvents.commandRegistry(
                                 }
                             }
 
+                            // --- Post-Processing: Normalize Multi-Coordinate Blocks ---
+                            if (materialsMap['immersiveengineering:fluid_pump']) {
+                                let pump = materialsMap['immersiveengineering:fluid_pump'];
+                                materialsMap['immersiveengineering:fluid_pump'] = (pump % 2 === 0) ? (pump / 2) : pump;
+                            }
+
                             dumpedStructures.push(
                                 {
                                     id: name,
@@ -339,6 +345,11 @@ ServerEvents.commandRegistry(
                         );
 
                         console.log(`[Exporter] Successfully exported ${dumpedStructures.length} IE multiblock structures!`);
+
+                        ctx.getSource().sendSuccess(
+                            Text.green('Export completed successfully! Check kubejs/exported/'),
+                            false
+                        );
 
                         return 1;
                     }
